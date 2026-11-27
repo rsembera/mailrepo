@@ -8001,4 +8001,27 @@ No tests added or run: a template-only change.
 ### Commits
 
 - `36069de` -- Login form carries a hidden username for password managers
-- (this entry) -- Session 104 docs
+- `4e4d26d` -- Session 104 docs
+
+### Session 104, continued: confirmed in Safari
+
+Rick tested the same afternoon, MailRepo run from source on port 5050.
+With the new field in place Safari at first offered only
+"Passwords...": the form now reports the username `mailrepo` and no
+saved entry had that name. The picker listed two entries for
+127.0.0.1:5050, "Counselling Gmail" and "rick". Rick set the username
+of the master-password entry to `mailrepo` in the Passwords app, and
+Safari then offered it on the login page. The earlier "Not tested" note
+above is superseded; `6bf90ef` is not implicated.
+
+Not established: whether the old, username-less form would also have
+worked with a correctly named entry. The fix and the rename were
+tested together, not separately.
+
+The "Counselling Gmail" entry suggests Safari saved a mail account's
+password from the add-account form under MailRepo's address. Not
+looked into.
+
+### Commits (continued)
+
+- (this entry) -- Session 104 docs: login autofill confirmed
