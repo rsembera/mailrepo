@@ -34,6 +34,9 @@
         {% endwith %}
         
         <form method="POST" class="auth-form">
+            <!-- Hidden username field for password managers: Safari no longer
+                 offers a saved password on a form with no username. -->
+            <input type="text" name="username" value="mailrepo" autocomplete="username" style="position: absolute; left: -9999px;" tabindex="-1" aria-hidden="true">
             <div class="form-group">
                 <label for="password">Master Password</label>
                 <input 
