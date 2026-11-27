@@ -278,7 +278,7 @@ context-menu (69).
 |------|-------|--------------|
 | `main/index.html` | 697 | Main dashboard (three-pane layout); all interactivity via data-tpl-action |
 | `base.html` | 473 | Base layout, left rail, sidebar, content area, modals |
-| `auth/login.html` | 92 | Login form; includes the restored-from-backup banner |
+| `auth/login.html` | 95 | Login form; hidden username for password managers; includes the restored-from-backup banner |
 | `auth/setup.html` | 76 | Master password setup; links to disaster recovery so a lost archive is not mistaken for a first run |
 | `auth/recover.html` | 62 | Pre-login restore: backup-folder input, restore points, credential note |
 | `main/create_archive.html` | 63 | First-run archive creation |

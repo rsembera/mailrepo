@@ -103,6 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The login page is recognisable to password managers (Session 104).**
+  After macOS 27.2.1, Safari stopped offering the saved master
+  password on the login page. The form now carries a hidden username,
+  as EdgeCase's does. Not yet confirmed in Safari; the saved password
+  may need saving again once.
 - **PST imports archive their mail (Session 103).** Staging the folders
   of a PST import created the folders in the archive, filed nothing in
   them, and reported success. The mail is filed now, under each

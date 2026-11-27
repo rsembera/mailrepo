@@ -7971,3 +7971,34 @@ each run.
 
 - (this entry) -- Heartbeat no longer resets the idle clock; PST folders archive their mail; smaller fixes; docs
 
+
+---
+
+## Session 104 — November 27, 2026 (MacBook)
+
+Short session. After the update to macOS 27.2.1 (26B131), Safari with
+Apple Passwords stopped offering the saved master password on
+MailRepo's login page, and on a number of other sites. It still fills
+EdgeCase's.
+
+Checked: Safari's AutoFill settings are all on. The two login forms
+differ in one respect: EdgeCase's has a hidden username field
+(`autocomplete="username"`, there since November 2025); MailRepo's was
+a lone password box. The same field was added to
+`web/templates/auth/login.html`, value `mailrepo`. The inline style it
+uses is allowed by the page policy (`style-src * 'unsafe-inline'`).
+
+**Not tested.** MailRepo was not running and Safari could only be
+viewed, not driven. Rick will test. The saved password was stored with
+no username and may need saving again once. If autofill still fails,
+the next suspect is `6bf90ef` (November 12, Content-Security-Policy on
+the app's own pages), the last change to the login template before
+this one. The other password-only forms (setup, upgrade, post-recovery
+password, key rotation, the unlock on the main page) were not changed.
+
+No tests added or run: a template-only change.
+
+### Commits
+
+- `36069de` -- Login form carries a hidden username for password managers
+- (this entry) -- Session 104 docs
