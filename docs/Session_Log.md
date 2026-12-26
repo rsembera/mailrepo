@@ -8025,3 +8025,69 @@ looked into.
 ### Commits (continued)
 
 - (this entry) -- Session 104 docs: login autofill confirmed
+
+
+---
+
+## Session 105 — December 26, 2026 (MacBook, Apollo)
+
+**1.1.0 released: the last version with installers.** Tag `v1.1.0` on
+`9576190`; both packages built from it.
+
+- `MailRepo-1.1.0.dmg` `7eff43531f0e1bef119db6f9b548fe34ef20b8687a15e962cee942adb4993e49`
+- `mailrepo_1.1.0_amd64.deb` `171e49f27ccff1c28c2281a87fe65235fb4f0f91fd1a1cd92ef99e7cc344f7e2`
+
+The 1.0.0 packages were taken off the GitHub release (19 and 16
+downloads at that point), and its notes point to 1.1.0.
+
+### Rehearsal on a copy of the real archive
+
+The plan was to restore an old backup over the live archive. It was done
+on a copy instead (`MAILREPO_DATA_DIR`, port 5051, under `sandbox-exec`
+with the live data and backup folders write-protected): restore of the
+September 3 backup (MRC3), login, rotation, password change, search,
+export, idle lock.
+
+The idle lock seemed not to fire. The cause was not established; the
+likely one is the pointer crossing the window, which counts as activity.
+It fired after 902 s in a scripted run, and in a second real run with
+every clock reset logged.
+
+### Independent review (Claude Fable), three rounds
+
+Round one, of `96eab2e`: nine findings, F1-F9. Round two, of the fixes:
+five, N1-N5, one of them (N1) a hole made by a fix. Round three: one,
+R1. All fixed; details in the commit messages and CHANGELOG.
+
+GitHub showed no alerts for MailRepo while five pinned libraries had
+known holes. Its alerts seem to follow `requirements.txt`, not
+`requirements.lock`; check the lock with `pip-audit`.
+
+### Found by using it, missed by every review
+
+- After a rotation the new recovery key was never shown. The engine and
+  the route both sent "complete", and the page followed the first.
+- The first 1.1.0 Mac build could not export a PDF: the bundler skipped
+  an `@rpath` reference (libbrotlicommon). Claude had seen a PDF error
+  from the bundled interpreter and put it down to the test method.
+- On a Mac without Homebrew, PDF text with no named font came out in
+  Hiragino Maru Gothic. The app now ships `fonts.conf`.
+
+### Notes
+
+- The bundle needs macOS 27.2: three Homebrew libraries are built for it.
+- Not run: a real `.pst` import; Gmail post-commit actions against Gmail.
+- 1,201 tests on the MacBook.
+
+### Commits
+
+- `2708d5b` -- Pre-release review fixes
+- `2e7e3c1` -- Second review: finish what the first round left open
+- `f659ec7` -- Interrupted rotation: keep the notice until the second pass is done
+- `ef54bc0` -- Rotation shows the new recovery key
+- `b23dd0e` -- Release 1.1.0
+- `41089ee` -- Changelog: macOS floor of 1.0.0 and 1.1.0
+- `1b7d028` -- macOS floor is 27.2
+- `3e7a412` -- Mac bundle: follow @rpath references, and prove the build works
+- `9576190` -- Mac app carries its own font settings (tagged v1.1.0)
+- (this entry) -- Session 105 docs; checksums in the README

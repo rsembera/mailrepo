@@ -1,10 +1,10 @@
 # MailRepo — Navigation Map
 
-**Last Updated:** September 23, 2026
+**Last Updated:** December 26, 2026
 
 ---
 
-## Project Status: 1.0.0 — Public
+## Project Status: 1.1.0 — Public, last release with installers
 
 Feature-complete. Encryption refactor (v1 → v2) shipped May 29. v1
 cleanup + 1.0 declaration on May 30. Frontend dispatch model unified
@@ -20,6 +20,11 @@ Rick's live archive is migrated and verified under both credentials.
 Backup hardening followed: on-disk chain verification, restore-point
 credential labelling, and the fixes from the pre-tag adversarial review
 (Session 74), two of which were silent data loss in the restore path.
+
+**December 26, 2026 — 1.1.0 released.** The last release with installers;
+later versions are source only. The 1.0.0 packages were withdrawn. Mac
+builds must pass `packaging/check_bundle.py`. See `Session_Log.md`
+Session 105.
 
 **August 31, 2026 — launched.** `v1.0.0` is public: signed and notarized
 `.dmg`, `.deb` built and GUI-tested native on Trixie, repository public
@@ -124,7 +129,7 @@ Largest growth: encryption refactor (Sessions 36–37), retention vault
 | File | Lines | What It Does |
 |------|-------|--------------|
 | `main.py` | 329 | Command-line entry: `prepare_app()` runs the pre-flight checks (SQLCipher, pending restore, interrupted-state warnings) and builds the app; `main()` serves it with waitress and wires the checkpoint-and-backup shutdown |
-| `launcher.py` | 351 | Packaged-app entry (Session 88): pywebview window around the server; archive under Application Support / XDG data; free-port pick; second instance refused; shutdown on window close; DesktopApi bridge (open_bytes, print_html) for what a webview cannot do |
+| `launcher.py` | 370 | Packaged-app entry (Session 88): pywebview window around the server; archive under Application Support / XDG data; free-port pick; second instance refused; shutdown on window close; DesktopApi bridge (open_bytes, print_html) for what a webview cannot do |
 | `setup_app.py` | 139 | py2app manifest — first-party code declared as packages; `install_requires` cleared so py2app builds from the venv |
 | `packaging/bundle_dylibs.py` | 157 | Post-py2app pass: otool closure of WeasyPrint's and readpst's Homebrew libraries into Contents/Frameworks + Helpers, install-name rewrite, re-sign, leak check |
 | `assets/icon.icns`, `packaging/icons/` | — | App icons rendered from `web/static/assets/icon.svg` (macOS .icns, Linux hicolor set) |
@@ -137,20 +142,20 @@ Largest growth: encryption refactor (Sessions 36–37), retention vault
 | `imap_pool.py` | 185 | One held, authenticated IMAP connection per account (`ImapPool.acquire` -> lease, `release`); per-account lock, NOOP probe + lazy reconnect, `close_all` on lock/exit, `evict` on account change (Session 97) |
 | `pdf_export.py` | 804 | PDF export: per-email PDFs, attachment merging, WeasyPrint; email HTML is cleaned by `pdf_email_html.py` |
 | `encryption.py` | 1,083 | Argon2id KDF + HKDF + AES-256-GCM (v2) plus the v3 envelope: random master wrapped under password and recovery key, each wrapper verified to open before the key file is written; MRC4 (Session 93): the envelope plus archive_id and an HMAC binding the halves, verified at every unwrap; backup-MAC and key-file-bind subkeys; lock hooks; work factor via argon2_parameters() — production everywhere, cheap only when the test suite's double guard (MAILREPO_FAST_KDF + MAILREPO_DATA_DIR) is met |
-| `password_change.py` | 830 | Password change — v2 full re-encryption, v3 rewrap; recovery-key password reset (needs no unlocked session), recovery-key rotation, on-disk backup gate, interruption marker |
+| `password_change.py` | 849 | Password change — v2 full re-encryption, v3 rewrap; recovery-key password reset (needs no unlocked session), recovery-key rotation, on-disk backup gate, interruption marker |
 | `database.py` | 506 | SQLCipher connection, schema v5, FTS5, migrations, threading lock, hard refusal to open unencrypted |
 | `keyfile_binding.py` | 131 | MRC4 rollback detection: records the current key file's tag in the encrypted settings table, refuses a rolled-back file at login, upgrades MRC3 → MRC4 in place (review #8a) |
-| `master_rotation.py` | 234 | Master-key rotation: fresh master, re-encrypt files + credentials, rekey SQLCipher, new MRC4 key file with new recovery key; backup-gated, resumable, interruption marker (review #8b) |
+| `master_rotation.py` | 359 | Master-key rotation: fresh master, re-encrypt files + credentials, rekey SQLCipher, new MRC4 key file with new recovery key; backup-gated, resumable, interruption marker (review #8b) |
 | `pdf_email_html.py` | 322 | One email's HTML made safe to sit in a combined PDF: parsed with WeasyPrint's own parsers (tinyhtml5, tinycss2), written back balanced, every style rule confined to that email (Session 103) |
 | `pst_temp.py` | 92 | PST conversion directories in the temp folder: create, recognise, remove; removed on unmount, lock, exit and launch (Session 103) |
 | `pdf_fetcher.py` | 72 | The one WeasyPrint URL fetcher: `data:` always, `http(s):` on request, nothing from disk (review #3) |
-| `crypto_migration_v3.py` | 301 | v2 → v3 migration: re-encrypt under a random master, resumable via wrapped-master state file |
-| `pending_commit.py` | 222 | Commit resume: save/restore interrupted commits |
+| `crypto_migration_v3.py` | 306 | v2 → v3 migration: re-encrypt under a random master, resumable via wrapped-master state file |
+| `pending_commit.py` | 212 | Commit resume: save/restore interrupted commits |
 | `config.py` | 150 | Paths, constants, Flask config; state dir outside the app folder for the backup-location record |
 | `sync_cache.py` | 124 | Two-layer IMAP folder cache (TTL + CONDSTORE/HIGHESTMODSEQ) |
 | `__init__.py` | 30 | Module exports |
 | `account_utils.py` | 18 | Shared account helpers (`is_gmail_host` — Gmail provider detection) |
-| `purge.py` | 100 | Permanent folder deletion: `folder_tree_ids` + `purge_folders` (unlink message files, then delete rows). The one path behind trash delete, Empty Trash, vault delete and the automatic trash cleanup (Session 103) |
+| `purge.py` | 110 | Permanent folder deletion: `folder_tree_ids` + `purge_folders` (delete rows, then unlink message files). The one path behind trash delete, Empty Trash, vault delete and the automatic trash cleanup (Session 103) |
 | `message_view.py` | 302 | The one message-view parser: bodies, inline images, ordered attachment list (`parse_message`, `view_fields`, `attachment_at`) and the linear-time `linkify_html`. Behind the live IMAP view, the archive viewer, the import preview and all three attachment-download routes (Session 103) |
 
 ### Web App (`/web/`)
@@ -165,7 +170,7 @@ Largest growth: encryption refactor (Sessions 36–37), retention vault
 
 | File | Lines | What It Does |
 |------|-------|--------------|
-| `auth.py` | 1,641 | Setup, login, logout, rate limiting, session management; recovery-key verification + server-side handoff to a mandatory password reset (no session granted), v3 upgrade flow, rotation API, master-key rotation (page + one-time job + SSE progress + one-time done page); pre-login disaster-recovery routes (`/auth/restore`, scan, prepare, search, browse) gated on `_recovery_door_open()` — no archive, OR an unverified restore; both login paths vouch for restored data (clear the marker) and the login screens carry the restored-from-backup banner |
+| `auth.py` | 1,708 | Setup, login, logout, rate limiting, session management; recovery-key verification + server-side handoff to a mandatory password reset (no session granted), v3 upgrade flow, rotation API, master-key rotation (page + one-time job + SSE progress + one-time done page); pre-login disaster-recovery routes (`/auth/restore`, scan, prepare, search, browse) gated on `_recovery_door_open()` — no archive, OR an unverified restore; both login paths vouch for restored data (clear the marker) and the login screens carry the restored-from-backup banner |
 | `backups.py` | 305 | Backup/restore endpoints, folder picker |
 | `main.py` | 127 | Page routes: index, create_archive, settings, `/launch-check` nonce echo for the desktop launcher, `/health` for the page heartbeat (public, does nothing) |
 
@@ -177,10 +182,10 @@ Largest growth: encryption refactor (Sessions 36–37), retention vault
 | `emails.py` | 694 | Archived email operations: view, move, delete, batch, download; folder listing carries per-subfolder tree counts |
 | `filesystem.py` | 757 | File browser for imports, path validation, PST conversion |
 | `imports.py` | 273 | Imported email: view, source, attachment (the old in-memory folder export was removed in Session 103) |
-| `progress_commit.py` | 767 | SSE streaming for commit operations; batched Gmail deletes; unified post-action failure accounting + logging (Sessions 47/54/57); post-actions evict only acted-on UIDs from the folder cache (Session 97) |
-| `folders.py` | 576 | Archive folder CRUD, trash, restore, vault, retention; `tree_email_counts()` is the single roll-up behind every folder size the app shows |
+| `progress_commit.py` | 778 | SSE streaming for commit operations; batched Gmail deletes; unified post-action failure accounting + logging (Sessions 47/54/57); post-actions evict only acted-on UIDs from the folder cache (Session 97) |
+| `folders.py` | 581 | Archive folder CRUD, trash, restore, vault, retention; `tree_email_counts()` is the single roll-up behind every folder size the app shows |
 | `accounts.py` | 503 | IMAP account CRUD, Gmail auto-detection, folder listing |
-| `commit.py` | 658 | Email/folder commit workflow |
+| `commit.py` | 684 | Email/folder commit workflow |
 | `email_parser.py` | 444 | Email parsing: headers, body, attachments, body text extraction |
 | `progress_emails.py` | 316 | Folder listing stream: `cached` event first, TTL + CONDSTORE short-circuits, incremental sync in FETCH chunks; `refresh=true` reconciles keeping the cache, `rebuild=true` discards it (Session 97) |
 | `settings.py` | 288 | App settings: timeout, retention, keepalive |
@@ -192,7 +197,7 @@ Largest growth: encryption refactor (Sessions 36–37), retention vault
 
 | File | Lines | What It Does |
 |------|-------|--------------|
-| `backup.py` | 2,721 | Full/incremental backup (serialized on `backup_lock`; names claimed atomically; full chain_id derived from its filename), restore, retention, external state file (Libram-style), on-disk restore-chain verification, manifest sidecars stamped with the app identity and written to every backup destination, a durable record of backup locations kept outside the app folder, record-first location lookup (no disk search -- the folder picker covers unknown locations), filename-based chain reconstruction; unverified-restore marker (`data/.restore_unverified`, set by complete_restore, never inside a zip) |
+| `backup.py` | 2,835 | Full/incremental backup (serialized on `backup_lock`; names claimed atomically; full chain_id derived from its filename), restore, retention, external state file (Libram-style), on-disk restore-chain verification, manifest sidecars stamped with the app identity and written to every backup destination, a durable record of backup locations kept outside the app folder, record-first location lookup (no disk search -- the folder picker covers unknown locations), filename-based chain reconstruction; unverified-restore marker (`data/.restore_unverified`, set by complete_restore, never inside a zip) |
 | `log.py` | 51 | Logging setup, polling filter |
 | `__init__.py` | 34 | Shell command runner, path utilities |
 
@@ -205,13 +210,15 @@ Largest growth: encryption refactor (Sessions 36–37), retention vault
 | File | Lines | What It Does |
 |------|-------|--------------|
 | `password-toggle.js` | 128 | Show/hide password toggle (Session 88): auto-wires password inputs; reserve computed inline from the button's measured band (Daybook PLAN.md 9ab — CSS reserves lose specificity fights silently); re-mask defers submit one painted frame |
-| `desktop.js` | 98 | Desktop-shell bridge (Session 88): no-ops in a browser; in the packaged app routes open-in-new-tab, print, and same-origin _blank links through DesktopApi |
+| `desktop.js` | 102 | Desktop-shell bridge (Session 88): no-ops in a browser; in the packaged app routes open-in-new-tab, print, and same-origin _blank links through DesktopApi |
 | `app.js` | 733 | Init, event listeners, rail nav, nav guards, template-bindings wiring |
 | `template-bindings.js` | 145 | Single delegated handler for index.html data-tpl-action attrs (Session 38) |
 | `delegate.js` | 116 | `bindActions(container, handlers)` helper for per-view delegation |
 | `state.js` | 245 | Central state object; staged-item persistence (`persistStaged` / `restoreStaged`, the only writer); `isStagedInView` / `unstageInView` |
 | `staged-key.js` | 63 | Keys for staged emails: source type + account/import + folder + id, since ids repeat across folders (Session 103). No DOM; tested in Node |
 | `list-load.js` | 27 | `beginListLoad(state)`: guard that tells a mailbox load it has been superseded (Session 103). No DOM; tested in Node |
+| `attachment-types.js` | 45 | Which attachments may be opened rather than saved; the extension decides. Must match OPENABLE_EXTENSIONS in launcher.py (Session 105) |
+| `email-html.js` | 50 | `placeEmailHtml`: moves an email's parsed nodes into the viewer or print frame, without nested frames or connection hints; never re-serialises (Session 105) |
 | `archive-paths.js` | 125 | Archive paths for staged folders: the IMAP server's own separator (`imapDelimiter`), converted-PST folders by mailbox path (`pstLogicalPath`), `computeArchivePaths`, `getFolderName` (Session 103). No DOM; tested in Node |
 | `imap-tree.js` | 72 | `buildImapFolderTree`: the server's flat mailbox list as a tree; a level the server never listed is not selectable (Session 103). No DOM; tested in Node |
 | `utils.js` | 86 | escapeHtml, formatDate, debounce, extractName |
@@ -223,8 +230,8 @@ Largest growth: encryption refactor (Sessions 36–37), retention vault
 
 | File | Lines | What It Does |
 |------|-------|--------------|
-| `mail.js` | 2,576 | Email viewing (IMAP/archive/import), search, viewer, keyboard nav; guarded list loads; sandboxed print frame |
-| `settings.js` | 1,489 | Settings: appearance, accounts, security, recovery-key status + check + rotation, backup, reset |
+| `mail.js` | 2,554 | Email viewing (IMAP/archive/import), search, viewer, keyboard nav; guarded list loads; sandboxed print frame |
+| `settings.js` | 1,494 | Settings: appearance, accounts, security, recovery-key status + check + rotation, backup, reset |
 | `review.js` | 1,081 | Review staged items, destination editing, commit |
 | `backups.js` | 1,034 | Backup/restore UI, restore points, settings |
 | `folder-selection.js` | 897 | Bulk folder staging from IMAP/imports |
@@ -232,7 +239,7 @@ Largest growth: encryption refactor (Sessions 36–37), retention vault
 | `trash.js` | 785 | Trash view: deleted folders, emails, restore, purge |
 | `folder-mgmt.js` | 648 | Manage folders: rename, color, create, delete |
 | `starred.js` | 369 | Starred email view |
-| `recover.js` | 336 | Pre-login disaster recovery: scan a backup folder, list restore points, stage a restore. Deliberately talks to nothing else — there is no session, database or settings when it runs |
+| `recover.js` | 342 | Pre-login disaster recovery: scan a backup folder, list restore points, stage a restore. Deliberately talks to nothing else — there is no session, database or settings when it runs |
 
 ### Components (`/js/components/`)
 
@@ -388,7 +395,7 @@ first run of this found a `ReferenceError` that had been shipping.
 
 ---
 
-## Test Suite (816 tests)
+## Test Suite (1,201 tests)
 
 | File | Coverage |
 |------|----------|
@@ -425,6 +432,7 @@ first run of this found a `ReferenceError` that had been shipping.
 | `tests/test_export_counts.py` | Zip and mbox exports report what was written and what was left out (Session 103) |
 | `tests/test_import_bytes.py` | mbox read as the original bytes, lazily, from one open mailbox; `.emlx` delimited by its byte count (Session 103) |
 | `tests/test_second_pass.py` | Restore completion (moved not copied, stale state cleared, re-runnable), launch notices on the login screen, restored-database check, reset, PDF export attachments / ordering / skipped count, mbox folder names (20 tests, Session 103) |
+| `tests/test_prerelease_review.py` | The December 2026 pre-release reviews (F1-F9, N1-N5, R1): crashes at each step of a rotation, backups across rotations, damaged database, attachments, trashed destinations, Gmail mixed actions, the recovery key shown after a rotation (Session 105) |
 | `tests/test_frontend_js.py` | Front end: runs `tests/js/*.test.mjs` in Node when Node 22.7+ is installed, plus checks on the JavaScript source that run everywhere (30 tests, Session 103) |
 | `tests/js/*.test.mjs` | Node test-runner files (`node --test tests/js/*.test.mjs`): staged keys and persistence, list-load guard, archive paths, IMAP tree, commit progress stream, confirm dialog labels (47 tests, Session 103) |
 | `tests/test_pdf_email_html.py` | PDF export: what follows an email stays outside it, every style rule confined, positions, removed elements, escaping; rendered exports still show the cover and the next email (117 tests, Session 103) |
