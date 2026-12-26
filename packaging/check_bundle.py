@@ -81,6 +81,7 @@ fonts = set()
 for page in pypdf.PdfReader(io.BytesIO(pdf)).pages:
     for f in (page["/Resources"].get("/Font") or {}).values():
         fonts.add(str(f.get_object()["/BaseFont"]).split("+")[-1])
+assert any("Times" in f for f in fonts) and not any("Hiragino" in f for f in fonts), fonts
 print("ok  no code loaded from Homebrew; fonts:", ", ".join(sorted(fonts)))
 from core.config import Config; print("version", Config.VERSION)
 '''

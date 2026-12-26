@@ -142,6 +142,9 @@ script inside the app. The macOS app now needs macOS 27.2.
 - **Gmail: mixed actions in one commit (Session 105).** After a single
   "delete", a following "archive" or "trash" could act on a different
   message.
+- **PDFs from the Mac app use ordinary fonts on every Mac (Session 105).**
+  Without Homebrew, an email that names no font was exported in a rounded
+  Japanese typeface.
 - Settings that fail to save say so. The restore screen asks for
   confirmation in the app's own dialog. The box above an email list says
   that it filters by sender and subject; Search Archive searches the full

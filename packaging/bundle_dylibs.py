@@ -179,6 +179,9 @@ def main():
         sign(dst, identity)
         print(f"helper: {dst.name}")
 
+    shutil.copy2(Path(__file__).parent / "fonts.conf", app / "Contents" / "Resources" / "fonts.conf")
+    print("fonts.conf")
+
     # Every reference must be the system's or resolve to a file in the bundle.
     broken = []
     for f in list(frameworks.glob("*.dylib")) + list(helpers.iterdir()):

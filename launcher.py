@@ -119,6 +119,12 @@ def _use_bundled_native_libraries(contents: Path) -> None:
 
     cffi.FFI.dlopen = dlopen
 
+    # The bundled fontconfig has Homebrew's settings folder compiled in.
+    # Use the app's own, so PDFs look the same with or without Homebrew.
+    fonts_conf = contents / "Resources" / "fonts.conf"
+    if fonts_conf.is_file():
+        os.environ["FONTCONFIG_FILE"] = str(fonts_conf)
+
     helpers = contents / "Helpers"
     if helpers.is_dir():
         os.environ["PATH"] = f"{helpers}{os.pathsep}{os.environ.get('PATH', '')}"
