@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **The last release with installers.** Later versions will be source code
 only. If you have 1.0.0, please update: in 1.0.0 a crafted email can run
-script inside the app. The macOS app now needs macOS 27.
+script inside the app. The macOS app now needs macOS 27.2.
 
 ### Security
 
@@ -335,7 +335,7 @@ script inside the app. The macOS app now needs macOS 27.
   from the cache. Also: a stale cached UID no longer blocks fetching
   newer messages (the high-water mark is recomputed after stale rows are
   dropped).
-- **Declared macOS floor corrected to 26 for 1.0.0** (1.1.0 needs 27). The bundled Python and
+- **Declared macOS floor corrected to 26 for 1.0.0** (1.1.0 needs 27.2). The bundled Python and
   the WeasyPrint/readpst native libraries come from Homebrew and are
   built for macOS 26, so the app cannot launch on anything older.
   `LSMinimumSystemVersion` said 11.0 and the README said 11+, which let

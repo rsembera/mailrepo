@@ -23,7 +23,7 @@ Therapists, lawyers, accountants, and journalists handle sensitive client corres
 
 | Platform | File | SHA-256 |
 |---|---|---|
-| macOS 27+ (Apple Silicon) | [MailRepo-1.1.0.dmg](https://github.com/rsembera/mailrepo/releases/download/v1.1.0/MailRepo-1.1.0.dmg) | see the [release page](https://github.com/rsembera/mailrepo/releases/tag/v1.1.0) |
+| macOS 27.2+ (Apple Silicon) | [MailRepo-1.1.0.dmg](https://github.com/rsembera/mailrepo/releases/download/v1.1.0/MailRepo-1.1.0.dmg) | see the [release page](https://github.com/rsembera/mailrepo/releases/tag/v1.1.0) |
 | Debian 13 (Trixie), amd64 | [mailrepo_1.1.0_amd64.deb](https://github.com/rsembera/mailrepo/releases/download/v1.1.0/mailrepo_1.1.0_amd64.deb) | see the [release page](https://github.com/rsembera/mailrepo/releases/tag/v1.1.0) |
 
 The macOS app is signed and notarized. Install the .deb with `sudo apt install ./mailrepo_1.1.0_amd64.deb` — dependencies resolve automatically.
