@@ -227,7 +227,9 @@ def rotate_master_key(
     this partway the password that works is still the old one.
     """
     if get_rotation_state_path().exists():
-        _rotate_once(password, None, progress_cb)
+        # The marker stays: until the second pass is done, the next login
+        # must still say that the rotation has to be run again.
+        _rotate_once(password, None, progress_cb, last=False)
         if progress_cb:
             progress_cb(
                 {"status": "counting", "message": "Interrupted rotation finished. Securing..."}
@@ -242,6 +244,7 @@ def _rotate_once(
     password: str,
     new_password: Optional[str] = None,
     progress_cb: Optional[Callable[[dict], None]] = None,
+    last: bool = True,
 ) -> str:
     """One full pass. Resumes an interrupted one if its state is there.
 
@@ -345,7 +348,8 @@ def _rotate_once(
         finally:
             Database.release_after_migration()
 
-    clear_interruption_marker()
+    if last:
+        clear_interruption_marker()
     clear_rotation_state()
 
     log.info(

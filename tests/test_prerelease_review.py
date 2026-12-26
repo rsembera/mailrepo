@@ -506,6 +506,30 @@ class TestN1ResumedRotationStillShutsTheOldKeyOut:
         mr.rotate_master_key(PASSWORD, "Another-Password-77")
         assert readable() == N
 
+    @pytest.mark.parametrize("how", ["power cut", "refused"])
+    def test_stopped_between_the_passes_the_next_login_says_so(self, archive, monkeypatch, how):
+        interrupt_rotation(monkeypatch)
+        login(restart(archive["app"]))
+        real, calls = mr._rotate_once, []
+
+        def once(*a, **k):
+            calls.append(1)
+            if len(calls) == 2:
+                raise PowerCut() if how == "power cut" else mr.RotationError("backup too old")
+            return real(*a, **k)
+
+        with monkeypatch.context() as m:
+            m.setattr(mr, "_rotate_once", once)
+            with pytest.raises((PowerCut, mr.RotationError)):
+                mr.rotate_master_key(PASSWORD)
+        client = restart(archive["app"])
+        page = client.get("/auth/login").get_data(as_text=True)
+        assert "rotation was interrupted" in page and "new recovery key" in page
+        assert login(client).status_code == 302
+        mr.rotate_master_key(PASSWORD)
+        assert readable() == N
+        assert pc.check_password_change_interrupted() is None
+
     def test_planting_the_old_files_does_not_undo_a_finished_rotation(self, archive):
         """The state of a run that was never interrupted, put back afterwards."""
         old_salt = Config.get_salt_path().read_bytes()

@@ -775,12 +775,15 @@ def describe_interrupted_password_change(marker: dict) -> str:
             f"It began at {started} and stopped partway through re-encrypting",
             "the archive.",
             "",
-            "What this means: some of your mail is already encrypted under the",
-            "new key and will not open until the rotation is finished. Nothing",
-            "is lost. Log in with your CURRENT password and run the rotation",
-            "again from Settings — already-converted files are detected and",
-            "skipped. Do not restore a backup unless the archive will not open",
-            "at all; if so, use the one taken just before the rotation.",
+            "What this means: some of your mail may already be encrypted under",
+            "the new key, and will not open until the rotation is finished.",
+            "Nothing is lost. Log in with your CURRENT password and run the",
+            "rotation again from Settings — already-converted files are",
+            "detected and skipped. You will be given a new recovery key at the",
+            "end; until then, the one you have may not work.",
+            "",
+            "Do not restore a backup unless the archive will not open at all; if",
+            "so, use the one taken just before the rotation.",
         ]
     elif marker.get("phase") == "file_walk":
         lines = [
