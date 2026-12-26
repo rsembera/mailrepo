@@ -18,6 +18,21 @@ from .email_parser import (
 )
 
 
+def require_live_destination(folder_id) -> None:
+    """Refuse to file mail into a folder that is gone or in the trash.
+
+    Mail can be staged for a folder that is trashed before the commit
+    runs. Filing it there anyway reported success, could remove it from
+    the server, and left the only copy to be destroyed when the trash was
+    emptied (pre-release review 2026-12, F6).
+    """
+    folder = Database.fetchone("SELECT name, deleted_at FROM folders WHERE id = ?", (folder_id,))
+    if not folder:
+        raise ValueError("The destination folder no longer exists")
+    if folder["deleted_at"]:
+        raise ValueError(f"The destination folder \u201c{folder['name']}\u201d is in the trash")
+
+
 def create_archive_folder_from_path(archive_path: str, parent_folder_id: int) -> int:
     """
     Create archive folder(s) from a path string.
@@ -34,6 +49,8 @@ def create_archive_folder_from_path(archive_path: str, parent_folder_id: int) ->
         Creates: [5] -> "Fan Mail" -> "2024"
         Returns: ID of "2024" folder
     """
+    require_live_destination(parent_folder_id)
+
     if not archive_path:
         return parent_folder_id
 
@@ -292,10 +309,7 @@ def commit_import_email(item: dict, results: dict) -> dict:
     subject = email_data.get("subject", "(no subject)")[:50]
 
     try:
-        # Check destination folder exists
-        folder = Database.fetchone("SELECT id FROM folders WHERE id = ?", (folder_id,))
-        if not folder:
-            raise ValueError(f"Folder {folder_id} not found")
+        require_live_destination(folder_id)
 
         # Get raw email from source file (before the duplicate check:
         # a missing Message-ID is replaced by a content hash, which
@@ -353,10 +367,7 @@ def commit_imap_email(
     subject = email_data.get("subject", "(no subject)")[:50]
 
     try:
-        # Check destination folder exists
-        folder = Database.fetchone("SELECT id FROM folders WHERE id = ?", (folder_id,))
-        if not folder:
-            raise ValueError(f"Folder {folder_id} not found")
+        require_live_destination(folder_id)
 
         # Check for duplicate. A Message-ID the folder has never seen
         # needs no fetch to rule out; one it HAS seen is only a candidate,
@@ -594,12 +605,18 @@ def apply_email_action(client, action: str, uid: str, source_folder: str, is_gma
     and the Gmail-aware delete ended up wired into a function nothing called.
 
     Caller contract: ``source_folder`` must be SELECTed before calling. On
-    the Gmail delete path this function re-selects it itself, because
+    Gmail this function re-selects it itself for every action, because
     delete_email_via_trash changes the selected folder; callers iterating
-    multiple UIDs therefore stay correct without re-selecting.
+    multiple UIDs, with any mix of actions, stay correct.
 
     Raises IMAPError on failure (propagated from the client methods).
     """
+    if is_gmail and action in ("archive", "trash"):
+        # A single Gmail delete earlier in this run leaves Trash selected,
+        # and a UID means nothing outside its own folder: without this the
+        # next action hit whatever message had that UID in Trash.
+        client.select_folder(source_folder)
+
     if action == "archive":
         client.archive_email(uid)
     elif action == "trash":

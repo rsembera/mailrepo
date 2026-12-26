@@ -25,7 +25,7 @@ import secrets
 from pathlib import Path
 from typing import Callable, Optional
 
-from utils.backup import get_verified_latest_restore_point
+from utils.backup import get_verified_latest_restore_point, retire_backup_mac_key
 from utils.log import get_logger
 
 from .config import Config
@@ -48,6 +48,7 @@ from .password_change import (
     _write_interruption_marker,
     check_password_change_interrupted,
     clear_interruption_marker,
+    database_opens_with,
     reencrypt_archive,
     rekey_database,
 )
@@ -122,6 +123,64 @@ def clear_finished_rotation_leftovers() -> None:
         clear_interruption_marker()
 
 
+def undo_half_finished_rekey() -> bool:
+    """Put the database back on the key the key file describes.
+
+    The last step of a rotation (or of the v3 upgrade) is two writes: the
+    database is rekeyed, then the key file is replaced. A crash between
+    them leaves a database that the correct password no longer opens. The
+    state file still holds the new master, readable with the key the
+    password just produced, so the rekey can be reversed: the archive is
+    then in the ordinary "interrupted partway" state, which running the
+    operation again completes.
+
+    Call after a successful unlock, when the database refused its key.
+    Returns True if the database was put back.
+    """
+    from .crypto_migration_v3 import get_migration_state_path
+    from .keyfile_binding import record_current_tag
+
+    file_key = Encryption._file_key_v2
+    if file_key is None:
+        return False
+    current_db_key = Encryption.get_db_key()
+
+    for path, phase in (
+        (get_rotation_state_path(), "master_rotation"),
+        (get_migration_state_path(), "v3_migration"),
+    ):
+        if not path.exists():
+            continue
+        try:
+            master = Encryption._decrypt_v2_with_key(path.read_bytes(), file_key)
+        except Exception:  # noqa: BLE001 - state of some other key; not ours to use
+            continue
+        if len(master) != MASTER_KEY_LENGTH:
+            continue
+        stranded_key = Encryption._derive_subkey_v2(master, HKDF_INFO_DB_V2).hex()
+        if not database_opens_with(stranded_key):
+            continue
+
+        Database.close()
+        Database.set_key(stranded_key)
+        Database.acquire_for_migration()
+        try:
+            rekey_database(current_db_key)
+        finally:
+            Database.release_after_migration()
+        Database.close()
+        Database.set_key(current_db_key)
+        # The interrupted run may already have recorded the tag of the key
+        # file it never wrote. The one on disk is this archive's.
+        if Encryption.read_salt_blob()[:4] == SALT_MAGIC_V4:
+            record_current_tag(sole=True)
+        if check_password_change_interrupted() is None:
+            _write_interruption_marker(None, phase=phase)
+        log.warning("Reversed a half-finished database rekey; the operation can be run again")
+        return True
+    return False
+
+
 def rotation_backup_gate():
     """(ok, point, age_hours, problems) for the UI and the gate."""
     point, problems = get_verified_latest_restore_point()
@@ -173,10 +232,22 @@ def rotate_master_key(
     new_db_key_hex = Encryption._derive_subkey_v2(new_master, HKDF_INFO_DB_V2).hex()
     if new_file_key == old_file_key:
         raise RotationError("Generated master collided with the current key.")
+    # Backups made so far are tagged under a key derived from the old
+    # master. Keep that key (inside the encrypted database) so they can
+    # still be checked, and so restored, after the rotation.
+    retire_backup_mac_key()
+
     if resumed is None:
         _save_state(new_master, old_file_key)
     else:
         log.info("Resuming an interrupted master rotation with the stored master")
+
+    # From the first converted file until the end, some mail opens only
+    # under the new key. Say so at the next login if the run is cut short
+    # anywhere in here, not only inside the rekey window: without this
+    # the archive opened normally, part of the mail did not, and nothing
+    # explained it (pre-release review 2026-12, F1).
+    _write_interruption_marker(point, phase="master_rotation")
 
     recovery_key = Encryption.generate_recovery_key()
     pw = new_password if new_password else password
@@ -201,8 +272,9 @@ def rotate_master_key(
         # tag included.
         Encryption._assert_recovery_wrapper_opens(new_blob, recovery_key, new_master)
 
-        # 5. The irreversible window: database rekey, then the key file.
-        _write_interruption_marker(point, phase="master_rotation")
+        # 5. The last window: database rekey, then the key file. A crash
+        #    between the two is reversed at the next login
+        #    (undo_half_finished_rekey).
         if progress_cb:
             progress_cb({"status": "database", "message": "Rekeying database..."})
 

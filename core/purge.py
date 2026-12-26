@@ -55,9 +55,11 @@ def count_messages_in(folder_ids) -> int:
 def purge_folders(root_ids) -> dict:
     """Permanently delete folders, their descendants and all their mail.
 
-    Message files are unlinked first, then the rows go (the folder delete
-    cascades to messages). A file that cannot be removed is logged and
-    left; its row still goes, as before. Does NOT commit: the caller
+    The rows go first (the folder delete cascades to messages), then the
+    files. If the database refuses, nothing has been removed from disk;
+    the other order destroyed the mail and then failed, leaving a folder
+    full of messages that no longer opened. A file that cannot be removed
+    is logged and left; its row still goes. Does NOT commit: the caller
     owns the transaction.
 
     Returns ``{"folders": n, "emails": n, "files_removed": n}``.
@@ -66,23 +68,35 @@ def purge_folders(root_ids) -> dict:
     if not all_ids:
         return {"folders": 0, "emails": 0, "files_removed": 0}
 
-    base = Config.get_base_path()
-    emails = 0
-    removed = 0
+    filepaths: list[str] = []
     for chunk in _chunks(all_ids):
         marks = ",".join("?" * len(chunk))
         rows = Database.fetchall(
             f"SELECT filepath FROM messages WHERE folder_id IN ({marks})", tuple(chunk)
         )
-        emails += len(rows)
-        for row in rows:
-            try:
-                filepath = base / row["filepath"]
-                if filepath.exists():
-                    filepath.unlink()
-                    removed += 1
-            except Exception as e:
-                log.warning(f"Could not delete file {row['filepath']}: {e}")
+        filepaths.extend(row["filepath"] for row in rows)
+
+    # Commit-progress rows refer to the folder without a cascade, and
+    # would block the delete below.
+    for chunk in _chunks(all_ids):
+        marks = ",".join("?" * len(chunk))
+        Database.execute(
+            f"DELETE FROM pending_commit WHERE destination_folder_id IN ({marks})", tuple(chunk)
+        )
+    for chunk in _chunks(all_ids):
+        marks = ",".join("?" * len(chunk))
+        Database.execute(f"DELETE FROM folders WHERE id IN ({marks})", tuple(chunk))
+
+    base = Config.get_base_path()
+    removed = 0
+    for name in filepaths:
+        try:
+            filepath = base / name
+            if filepath.exists():
+                filepath.unlink()
+                removed += 1
+        except Exception as e:
+            log.warning(f"Could not delete file {name}: {e}")
 
     # The per-folder directories, if now empty.
     for fid in all_ids:
@@ -93,8 +107,4 @@ def purge_folders(root_ids) -> dict:
         except OSError:
             pass
 
-    for chunk in _chunks(all_ids):
-        marks = ",".join("?" * len(chunk))
-        Database.execute(f"DELETE FROM folders WHERE id IN ({marks})", tuple(chunk))
-
-    return {"folders": len(all_ids), "emails": emails, "files_removed": removed}
+    return {"folders": len(all_ids), "emails": len(filepaths), "files_removed": removed}

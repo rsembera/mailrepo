@@ -182,22 +182,12 @@ def discard_pending_commit(commit_id: str) -> None:
     """
     Discard a pending commit - user chose not to resume.
 
-    Removes all pending items but keeps committed ones marked as done.
+    Removes the whole session. Mail already filed stays in the archive;
+    these rows only track progress. Finished rows used to be kept, and
+    each one held a foreign key on its destination folder for ever, so
+    that folder could no longer be permanently deleted.
     """
-    # Mark committed items as done (they're already in the archive)
-    Database.execute(
-        """UPDATE pending_commit
-           SET status = 'post_action_done', updated_at = strftime('%s', 'now')
-           WHERE commit_id = ? AND status = 'committed'""",
-        (commit_id,),
-    )
-
-    # Delete pending items
-    Database.execute(
-        "DELETE FROM pending_commit WHERE commit_id = ? AND status = 'pending'", (commit_id,)
-    )
-
-    Database.commit()
+    clear_commit_session(commit_id)
 
 
 def _build_source_key(item: dict) -> str:

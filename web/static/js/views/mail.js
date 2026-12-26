@@ -17,6 +17,9 @@ import { bindActions } from '../delegate.js';
 import { filenameFromDisposition, isDesktop, openBlobExternally, printHtmlExternally } from '../desktop.js';
 import { attachImageZoom, openImageLightbox } from '../components/image-lightbox.js';
 import { showToast } from '../toast.js';
+import { showAlert } from '../modals.js';
+import { isViewableInBrowser } from '../attachment-types.js';
+import { withoutNestedFrames } from '../email-html.js';
 
 // DOM element references
 let contextTitle = null;
@@ -1805,7 +1808,7 @@ function renderHtmlBody(container, html, allowRemote = false) {
                 }
             </style>
         </head>
-        <body><div id="mr-email-root">${html}</div></body>
+        <body><div id="mr-email-root">${withoutNestedFrames(html)}</div></body>
         </html>
     `);
     doc.close();
@@ -1910,41 +1913,6 @@ function renderHtmlBody(container, html, allowRemote = false) {
 }
 
 /**
- * Check if a file type can be viewed inline in the browser.
- * @param {string} contentType - MIME type
- * @param {string} filename - Filename (for extension fallback)
- * @returns {boolean}
- */
-function isViewableInBrowser(contentType, filename) {
-    // Types the server will serve inline. Must match INLINE_TYPES in
-    // web/responses.py. HTML, SVG, JS, CSS and JSON are deliberately
-    // absent: opened as a top-level document from the app's own origin
-    // they would run with the session, so the server always sends them
-    // as downloads and this list only decides which button to show.
-    const viewableTypes = [
-        'application/pdf',
-        'text/plain',
-        'image/jpeg',
-        'image/png',
-        'image/gif',
-        'image/webp',
-    ];
-    
-    if (contentType && viewableTypes.includes(contentType.split(';')[0].trim().toLowerCase())) {
-        return true;
-    }
-    
-    // Fallback: check extension
-    if (filename) {
-        const ext = filename.split('.').pop()?.toLowerCase();
-        const viewableExts = ['pdf', 'txt', 'jpg', 'jpeg', 'png', 'gif', 'webp'];
-        return viewableExts.includes(ext);
-    }
-    
-    return false;
-}
-
-/**
  * Image attachments the lightbox can show: the raster subset of
  * isViewableInBrowser. SVG is deliberately absent, as above.
  */
@@ -1976,7 +1944,7 @@ async function previewImageAttachment(index) {
         openImageLightbox({ blob, filename });
     } catch (error) {
         console.error('Error previewing attachment:', error);
-        alert('Failed to preview attachment: ' + error.message);
+        showAlert('Preview Failed', error.message);
     }
 }
 
@@ -2059,7 +2027,12 @@ async function downloadImportAttachment(index, viewInline = false) {
         
         if (viewInline) {
             // Open in new tab — or, in the desktop shell, in the default app
-            if (await openBlobExternally(blob, filename)) return;
+            if (isDesktop()) {
+                if (!await openBlobExternally(blob, filename)) {
+                    showAlert('Could Not Open', 'This attachment could not be opened. Save it instead.');
+                }
+                return;
+            }
             const url = URL.createObjectURL(blob);
             window.open(url, '_blank');
         } else {
@@ -2075,7 +2048,7 @@ async function downloadImportAttachment(index, viewInline = false) {
         }
     } catch (error) {
         console.error('Error downloading attachment:', error);
-        alert('Failed to download attachment: ' + error.message);
+        showAlert('Download Failed', error.message);
     }
 };
 
@@ -2103,7 +2076,7 @@ export async function printEmail() {
     }
     
     const body = email.html_body 
-        ? email.html_body
+        ? withoutNestedFrames(email.html_body)
             .replace(/<html[^>]*>/gi, '').replace(/<\/html>/gi, '')
             .replace(/<head[^>]*>[\s\S]*?<\/head>/gi, '')
             .replace(/<body[^>]*>/gi, '').replace(/<\/body>/gi, '')

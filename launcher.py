@@ -208,6 +208,13 @@ def _serve(app, sock: socket.socket) -> None:
     serve(app, sockets=[sock], _quiet=True)
 
 
+# What may be handed to another application by "Open". The filename comes
+# from the email, and `open` / `xdg-open` act on the extension: a
+# .terminal or .command file runs. Same set as viewableExts in
+# web/static/js/attachment-types.js; everything else is saved, not opened.
+OPENABLE_EXTENSIONS = frozenset({".pdf", ".txt", ".jpg", ".jpeg", ".png", ".gif", ".webp"})
+
+
 class DesktopApi:
     """What the page can ask the desktop shell to do (window.pywebview.api).
 
@@ -262,8 +269,14 @@ class DesktopApi:
             subprocess.run(["xdg-open", str(path)], check=False)
 
     def open_bytes(self, filename: str, data_b64: str) -> bool:
-        """Open a file (attachment, source text) in the default application."""
+        """Open a file (attachment, source text) in the default application.
+
+        False, with nothing written, for any type not known to be inert.
+        """
         try:
+            if Path(filename or "").suffix.lower() not in OPENABLE_EXTENSIONS:
+                print("open_bytes refused: not a viewable file type", file=sys.stderr)
+                return False
             self._open(self._place(filename, base64.b64decode(data_b64)))
             return True
         except Exception as e:  # noqa: BLE001 — surfaced to the page as False

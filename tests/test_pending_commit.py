@@ -168,14 +168,14 @@ class TestClearAndDiscard:
         assert pc.get_pending_items(cid) == []
         assert pc.get_pending_commit() is None
 
-    def test_discard_deletes_pending_keeps_committed_as_done(self, pc_env):
+    def test_discard_removes_the_whole_session(self, pc_env):
         _, dest = pc_env
         cid = pc.create_commit_session([_email(dest), _email(dest)], [], {})
         items = pc.get_pending_items(cid, "pending")
         pc.mark_item_committed(items[0]["id"])  # one committed, one still pending
         pc.discard_pending_commit(cid)
         assert pc.get_pending_items(cid, "pending") == []
-        assert len(pc.get_pending_items(cid, "post_action_done")) == 1
+        assert pc.get_pending_items(cid, "post_action_done") == []
         # No pending and no committed left -> nothing to resume.
         assert pc.get_pending_commit() is None
 

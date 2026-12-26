@@ -18,6 +18,9 @@
         {% if error %}
         <div class="error-box" id="errorBox">
             {{ error }}
+            {% if offer_restore %}
+            <br><a href="{{ url_for('auth.recover') }}">Restore from a backup</a>
+            {% endif %}
         </div>
         {% endif %}
 

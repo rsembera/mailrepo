@@ -15,6 +15,8 @@
  * so callers fall through to their browser behaviour.
  */
 
+import { nameForOpening } from './attachment-types.js';
+
 export function isDesktop() {
     return !!(window.pywebview && window.pywebview.api);
 }
@@ -32,11 +34,13 @@ async function blobToBase64(blob) {
 
 /**
  * Open a blob in the default application for its type.
- * Returns false (having done nothing) outside the desktop shell.
+ * Returns false (having done nothing) outside the desktop shell, and for
+ * any file type the shell does not consider safe to open.
  */
 export async function openBlobExternally(blob, filename) {
     if (!isDesktop()) return false;
-    return window.pywebview.api.open_bytes(filename || 'file', await blobToBase64(blob));
+    return window.pywebview.api.open_bytes(
+        nameForOpening(filename, blob.type), await blobToBase64(blob));
 }
 
 /**

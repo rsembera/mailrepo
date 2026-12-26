@@ -197,6 +197,15 @@ def get_all_backup_files():
     if salt_path.exists():
         files["data/.salt"] = salt_path
 
+    # A key rotation (or recovery-key upgrade) that was cut short: part of
+    # the archive is readable only with the key held in this file, so a
+    # backup taken in that state is incomplete without it. It is wrapped
+    # under the archive's current file key, like the mail itself.
+    for name in REKEY_STATE_FILES:
+        state_path = data_dir / name
+        if state_path.exists():
+            files[f"data/{name}"] = state_path
+
     # Archive folder (all email files - encrypted and unencrypted)
     if archive_dir.exists():
         for filepath in archive_dir.rglob("*"):
@@ -208,6 +217,13 @@ def get_all_backup_files():
 
 
 DB_REL_PATH = "data/mailrepo.db"
+
+# Resume state of an interrupted key change -> the interruption phase that
+# explains it at login.
+REKEY_STATE_FILES = {
+    ".master_rotation_state": "master_rotation",
+    ".v3_migration_state": "v3_migration",
+}
 
 
 def _settle_database():
@@ -915,6 +931,7 @@ def create_full_backup(backup_dir=None):
         "filename": filename,
         "type": "full",
         "mac": mac,
+        "mac_key": _current_mac_key_id() if mac else None,
         "chain_id": chain_id,
         "created_at": datetime.now().isoformat(),
         "file_count": len(files),
@@ -1031,6 +1048,7 @@ def create_incremental_backup(backup_dir=None):
         "filename": filename,
         "type": "incremental",
         "mac": mac,
+        "mac_key": _current_mac_key_id() if mac else None,
         "chain_id": manifest["current_chain_id"],
         "created_at": datetime.now().isoformat(),
         "file_count": len(changed_files),
@@ -1063,6 +1081,59 @@ def create_incremental_backup(backup_dir=None):
 
 def mac_sidecar_path(zip_path) -> Path:
     return Path(str(zip_path) + ".mac")
+
+
+RETIRED_MAC_KEYS_SETTING = "retired_backup_mac_keys"
+
+
+def _mac_key_id(key: bytes) -> str:
+    """Short public name for a tag key. Reveals nothing about the key."""
+    import hmac
+
+    return hmac.new(key, b"mailrepo backup key id", hashlib.sha256).hexdigest()[:16]
+
+
+def _retired_mac_keys() -> list[bytes]:
+    """Tag keys of masters this archive used before its current one."""
+    from core.database import get_setting
+
+    try:
+        return [bytes.fromhex(k) for k in json.loads(get_setting(RETIRED_MAC_KEYS_SETTING, "[]"))]
+    except Exception as e:  # noqa: BLE001 - database closed, or nothing usable recorded
+        log.debug(f"No retired backup keys available: {e}")
+        return []
+
+
+def retire_backup_mac_key() -> None:
+    """Remember the current tag key; the master is about to be replaced.
+
+    The key that authenticates backups is derived from the master, so a
+    rotation used to make every existing backup look tampered with and
+    refuse to restore. Kept in the encrypted database. It opens nothing:
+    it can only check (or make) tags, and a backup with no tag at all is
+    accepted with a warning anyway.
+    """
+    from core.database import set_setting
+
+    key = _current_mac_key()
+    if key is None:
+        return
+    known = [k.hex() for k in _retired_mac_keys()]
+    if key.hex() not in known:
+        set_setting(RETIRED_MAC_KEYS_SETTING, json.dumps([key.hex(), *known]))
+
+
+def _recorded_mac_key_id(zip_path: Path) -> str | None:
+    """Which key the local manifest says this zip was tagged under."""
+    for entry in load_manifest().get("backups", []):
+        if entry.get("filename") == zip_path.name:
+            return entry.get("mac_key")
+    return None
+
+
+def _current_mac_key_id() -> str | None:
+    key = _current_mac_key()
+    return _mac_key_id(key) if key is not None else None
 
 
 def compute_backup_mac(zip_path, key: bytes) -> str:
@@ -1113,10 +1184,23 @@ def check_backup_mac(zip_path, expected: str | None = None) -> str | None:
                 f"{zip_path.name}: no integrity tag (backup predates 1.1, or the tag was removed)"
             )
         expected = sidecar.read_text().strip()
-    actual = compute_backup_mac(zip_path, key)
-    if not hmac.compare_digest(actual, expected):
-        return f"{zip_path.name}: integrity check FAILED — the backup was modified after it was written"
-    return None
+
+    keys = [key, *_retired_mac_keys()]
+    key_id = _recorded_mac_key_id(zip_path)
+    if key_id is not None:
+        keys = [k for k in keys if _mac_key_id(k) == key_id]
+        if not keys:
+            # Made under a master this archive does not know: normal after
+            # restoring a backup older than the last rotation. That is "cannot
+            # be checked", not "was modified".
+            return (
+                f"{zip_path.name}: no integrity tag this archive can check "
+                "(it was made under a different master key)"
+            )
+    for candidate in keys:
+        if hmac.compare_digest(compute_backup_mac(zip_path, candidate), expected):
+            return None
+    return f"{zip_path.name}: integrity check FAILED — the backup was modified after it was written"
 
 
 def verify_backup(backup_path):
@@ -1598,6 +1682,7 @@ def prepare_restore_from_point(point):
         "restore_point_id": point["id"],
         "prepared_at": datetime.now().isoformat(),
         "point_info": point,
+        "rekey_state": [n for n in REKEY_STATE_FILES if (staging_dir / "data" / n).exists()],
     }
     with open(staging_dir / ".restore_marker", "w") as f:
         json.dump(marker, f)
@@ -1658,6 +1743,7 @@ def create_pre_restore_backup():
             "filename": filename,
             "type": "pre_restore",
             "mac": mac,
+            "mac_key": _current_mac_key_id() if mac else None,
             "chain_id": f"pre_restore_{filename}",
             "created_at": datetime.now().isoformat(),
             "file_count": len(files),
@@ -1708,8 +1794,32 @@ def _move_into_place(source: Path, target: Path) -> None:
             shutil.copy2(source, target)
 
 
-def _clear_state_superseded_by_restore(data_dir: Path) -> None:
-    """Remove bookkeeping that belonged to the archive a restore replaced."""
+def _restore_rekey_state(staging_dir: Path, data_dir: Path, names) -> None:
+    """Put back the resume state of a key change the backup caught midway.
+
+    Copied, not moved, and the staged copy goes only with the rest of the
+    staging folder: complete_restore can be re-run after a crash at any
+    point, and a second pass must not mistake "already in place" for
+    "belongs to the replaced archive".
+    """
+    from core.password_change import _write_interruption_marker
+
+    for name in names:
+        staged = staging_dir / "data" / name
+        if staged.exists():
+            partial = data_dir / f"{name}.restoring"
+            shutil.copyfile(staged, partial)
+            partial.chmod(0o600)
+            os.replace(partial, data_dir / name)
+        if (data_dir / name).exists():
+            _write_interruption_marker(None, phase=REKEY_STATE_FILES[name])
+
+
+def _clear_state_superseded_by_restore(data_dir: Path, keep=()) -> None:
+    """Remove bookkeeping that belonged to the archive a restore replaced.
+
+    ``keep`` names rekey state that the backup itself carried.
+    """
     stale = [
         ".password_change_in_progress",  # interrupted key-change marker
         ".sync_cache.db",  # IMAP sync state for the replaced database
@@ -1720,6 +1830,8 @@ def _clear_state_superseded_by_restore(data_dir: Path) -> None:
         ".v3_migration_state",
     ]
     for name in stale:
+        if name in keep:
+            continue
         try:
             (data_dir / name).unlink(missing_ok=True)
         except OSError as e:
@@ -1791,7 +1903,9 @@ def complete_restore():
     # on disk. An interruption marker in particular: "restore from
     # backup" is the documented way out of an interrupted key change,
     # and the warning must not outlive the restore that answered it.
-    _clear_state_superseded_by_restore(data_dir)
+    carried = [n for n in marker.get("rekey_state", []) if n in REKEY_STATE_FILES]
+    _clear_state_superseded_by_restore(data_dir, keep=carried)
+    _restore_rekey_state(staging_dir, data_dir, carried)
     _fsync_dir(data_dir)
 
     # Clean up staging

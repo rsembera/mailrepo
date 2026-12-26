@@ -239,6 +239,10 @@ def migrate_to_v3(
     else:
         log.info("Resuming an interrupted v3 migration with the stored master")
 
+    # Marker before the walk, as in master_rotation: an interruption at
+    # any point from here leaves some mail readable only under the new key.
+    _write_interruption_marker(point, phase="v3_migration")
+
     # The recovery key is minted per attempt, not stored: only the final
     # attempt's key ends up in the key file, and it is returned to the
     # caller to show the user.
@@ -251,9 +255,7 @@ def migrate_to_v3(
         #      interrupted run can be re-run.
         summary = reencrypt_archive(old_file_key, new_file_key, progress_cb)
 
-        # 6. The irreversible window: database rekey, then the new key file.
-        #    Marker first, so an interruption in here can explain itself.
-        _write_interruption_marker(point, phase="v3_migration")
+        # 6. The last window: database rekey, then the new key file.
 
         if progress_cb:
             progress_cb({"status": "database", "message": "Rekeying database..."})
@@ -272,12 +274,12 @@ def migrate_to_v3(
             # Be precise about what that does and does not buy. A crash
             # BEFORE the rekey leaves a re-runnable migration: the archive
             # is still described by the v2 key file and the old password
-            # still opens it. A crash BETWEEN the rekey and this write does
-            # NOT — the database is on the new key while the key file still
-            # describes the old one, and recovery is restore-from-backup,
-            # exactly as the interruption marker tells the user. The window
-            # is two statements wide, which is why the verified-backup gate
-            # above is non-overridable.
+            # still opens it. A crash BETWEEN the rekey and this write leaves
+            # the database on the new key while the key file still describes
+            # the old one; the next login reverses the rekey from the state
+            # file (master_rotation.undo_half_finished_rekey), after which
+            # the migration can be re-run. The verified-backup gate above
+            # stays non-overridable: it covers what that cannot.
             Encryption.write_v3_salt_file(blob)
             Encryption._adopt_master(master, version=3)
         finally:

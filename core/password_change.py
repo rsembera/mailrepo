@@ -618,6 +618,22 @@ def verify_reencryption(
     return {"verified": total - skipped, "late": late, "skipped": skipped}
 
 
+def database_opens_with(db_key_hex: str) -> bool:
+    """Does this key open the database on disk? Read-only probe."""
+    path = Config.get_database_path()
+    if not path.exists():
+        return False
+    probe = _sqlcipher.connect(str(path))
+    try:
+        probe.execute(f"PRAGMA key = \"x'{db_key_hex}'\"")
+        probe.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        return True
+    except Exception:  # noqa: BLE001 - any failure means "no"
+        return False
+    finally:
+        probe.close()
+
+
 def rekey_database(new_db_key_hex: str) -> None:
     """Rekey SQLCipher and prove the new key opens it.
 
@@ -759,12 +775,12 @@ def describe_interrupted_password_change(marker: dict) -> str:
             f"It began at {started} and stopped partway through re-encrypting",
             "the archive.",
             "",
-            "What this means: some files may be encrypted under the new key and",
-            "some under the old. Log in with your CURRENT password and run the",
-            "rotation again from Settings — already-converted files are",
-            "detected and skipped. If the archive will not open at all,",
-            "restore from backup; the backup taken just before the rotation",
-            "is the one to use.",
+            "What this means: some of your mail is already encrypted under the",
+            "new key and will not open until the rotation is finished. Nothing",
+            "is lost. Log in with your CURRENT password and run the rotation",
+            "again from Settings — already-converted files are detected and",
+            "skipped. Do not restore a backup unless the archive will not open",
+            "at all; if so, use the one taken just before the rotation.",
         ]
     elif marker.get("phase") == "file_walk":
         lines = [

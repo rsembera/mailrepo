@@ -26,7 +26,7 @@ from flask import (
 from core import Database, Encryption, EncryptionError, InvalidPasswordError, keyfile_binding
 from core.config import Config
 from core.crypto_migration_v3 import migrate_to_v3, needs_v3_migration
-from core.database import get_setting
+from core.database import get_setting, sqlite3
 from core.password_change import (
     MAX_BACKUP_AGE_HOURS,
     PasswordChangeError,
@@ -171,7 +171,52 @@ def init_database():
     """Initialize the database with the encryption key."""
     db_key = Encryption.get_db_key()
     Database.set_key(db_key)
-    Database.initialize()
+    try:
+        Database.initialize()
+    except sqlite3.DatabaseError:
+        # A key change that died between its last two steps leaves the
+        # database on the new key. Reverse that and carry on; anything
+        # else is real damage and is reported by the caller.
+        from core.master_rotation import undo_half_finished_rekey
+
+        Database.close()
+        if not undo_half_finished_rekey():
+            raise
+        Database.initialize()
+
+
+def _is_damage(error: Exception) -> bool:
+    """Damaged file, as opposed to a full disk or a locked database."""
+    if not isinstance(error, sqlite3.OperationalError):
+        return True
+    text = str(error).lower()
+    return "malformed" in text or "not a database" in text or "disk i/o" in text
+
+
+def _login_failed_on_database(error: Exception, restore_ctx: dict):
+    """The password is right and the database will not open. Say so."""
+    global _database_unreadable
+
+    log.error(f"Database could not be opened at login: {error}")
+    Database.close()
+    Encryption.lock()
+    session.clear()
+
+    if _is_damage(error):
+        _database_unreadable = True
+        message = (
+            "Your password is correct, but MailRepo's database is damaged and will not "
+            "open. Your backups are not affected."
+        )
+    else:
+        message = (
+            "Your password is correct, but MailRepo could not open its database. Check "
+            "that the disk has free space and that MailRepo is not already running, "
+            f"then try again. (Reported: {error})"
+        )
+    return render_template(
+        "auth/login.html", error=message, offer_restore=_database_unreadable, **restore_ctx
+    )
 
 
 def cleanup_expired_trash():
@@ -320,10 +365,15 @@ def setup():
 # ============================================================================
 
 
+# Set when a login proved the password and the database still would not
+# open; cleared by the next login that works. Per process, never on disk.
+_database_unreadable = False
+
+
 def _recovery_door_open():
     """May the disaster-recovery routes be used right now?
 
-    Two states qualify:
+    Three states qualify:
       - true first run: no key file at all (the door's original purpose)
       - an UNVERIFIED restore: a key file exists, but it arrived by
         restore and nobody has proved they can open it yet. If the
@@ -336,10 +386,13 @@ def _recovery_door_open():
         reachable this way. Not a rollback hole: the only state exposed
         is an archive nobody has vouched for, and whoever could exploit
         the window could have used the recovery door moments earlier.
+      - the database is damaged: the correct password was given in this
+        run of the app and the database still would not open. Restore is
+        then the only way forward, and Settings cannot be reached.
     """
     from utils import backup
 
-    return not Encryption.is_initialized() or backup.restore_unverified()
+    return not Encryption.is_initialized() or backup.restore_unverified() or _database_unreadable
 
 
 def _recovery_gate():
@@ -830,6 +883,8 @@ def login():
     Redirects to setup if not initialized.
     Rate limited to prevent brute-force attacks.
     """
+    global _database_unreadable
+
     # Redirect if setup needed
     if not Encryption.is_initialized():
         return redirect(url_for("auth.setup"))
@@ -894,6 +949,7 @@ def login():
             session["login_id"] = idle.new_login_id()
             session.permanent = True
             idle.touch()
+            _database_unreadable = False
 
             # Older archives: re-read search text once, in the background,
             # so fixes to what gets indexed reach mail archived earlier.
@@ -919,6 +975,8 @@ def login():
             return render_template("auth/login.html", error="Invalid password.", **restore_ctx)
         except EncryptionError as e:
             return render_template("auth/login.html", error=str(e), **restore_ctx)
+        except sqlite3.DatabaseError as e:
+            return _login_failed_on_database(e, restore_ctx)
 
     return render_template("auth/login.html", **restore_ctx)
 

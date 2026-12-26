@@ -54,6 +54,19 @@
         </div>
     </div>
 </div>
+
+<div class="modal-overlay" id="confirmModal">
+    <div class="modal-content modal-sm" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+        <div class="modal-header">
+            <h2 id="confirmTitle">Confirm</h2>
+        </div>
+        <p id="confirmMessage"></p>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" data-confirm="false">Cancel</button>
+            <button type="button" class="btn btn-danger" id="confirmOkBtn" data-confirm="true">Restore</button>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}

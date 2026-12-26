@@ -643,10 +643,11 @@ function initSecurityHandlers() {
                     body: JSON.stringify({ value })
                 });
                 if (!response.ok) {
-                    console.error('Failed to save session timeout setting');
+                    throw new Error(`Server error (${response.status})`);
                 }
             } catch (err) {
                 console.error('Error saving session timeout:', err);
+                showToast('The auto-logout setting was not saved.', 'error');
             }
         });
     }
@@ -1031,13 +1032,15 @@ function initTrashHandlers() {
         select.addEventListener('change', async (e) => {
             if (!settingsLoaded) return; // Skip during initialization
             try {
-                await fetch('/api/settings/trash-retention', {
+                const response = await fetch('/api/settings/trash-retention', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ value: e.detail.value }),
                 });
+                if (!response.ok) throw new Error(`Server error (${response.status})`);
             } catch (err) {
                 console.error('Failed to save trash retention setting:', err);
+                showToast('The trash setting was not saved.', 'error');
             }
         });
     }
@@ -1052,13 +1055,15 @@ function initThreadStagingHandlers() {
         select.addEventListener('change', async (e) => {
             if (!settingsLoaded) return; // Skip during initialization
             try {
-                await fetch('/api/settings/thread-max-messages', {
+                const response = await fetch('/api/settings/thread-max-messages', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ value: e.detail.value }),
                 });
+                if (!response.ok) throw new Error(`Server error (${response.status})`);
             } catch (err) {
                 console.error('Failed to save thread max messages setting:', err);
+                showToast('The thread size setting was not saved.', 'error');
             }
         });
     }

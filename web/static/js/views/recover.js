@@ -4,12 +4,15 @@
  * Runs when there is no archive on this machine: no session, no
  * database, no settings. Everything it needs comes from the server's
  * own record of where backups were sent, so this file deliberately
- * talks to nothing else in the app.
+ * talks to nothing else in the app. (modals.js only draws the
+ * confirmation; its markup is in recover.html.)
  *
  * The user is never asked to type a path. MailRepo knows where it put
  * its backups; failing that it searches; failing that there is a
  * folder picker. Typing is not one of the options.
  */
+
+import { resolveConfirm, showConfirm } from '../modals.js';
 
 const subtitle = document.getElementById('recover-subtitle');
 const locationsBox = document.getElementById('recover-locations');
@@ -285,14 +288,13 @@ async function usePickedFolder() {
 // ---------------------------------------------------------------
 
 async function confirmRestore(point, folder, button) {
-    const warning =
-        `Restore the backup from ${point.display_name}?\n\n` +
+    const confirmed = await showConfirm(
+        `Restore the backup from ${point.display_name}?`,
         'This replaces all data on this machine with the backup, ' +
-        'including its original password and recovery key.';
-
-    if (!window.confirm(warning)) {
-        return;
-    }
+        'including its original password and recovery key.',
+        { okText: 'Restore', danger: true },
+    );
+    if (!confirmed) return;
 
     clearError();
     button.disabled = true;
@@ -325,6 +327,10 @@ async function confirmRestore(point, folder, button) {
         button.textContent = 'Restore this';
     }
 }
+
+document.querySelectorAll('#confirmModal [data-confirm]').forEach((el) => {
+    el.addEventListener('click', () => resolveConfirm(el.dataset.confirm === 'true'));
+});
 
 browseButton.addEventListener('click', () => openPicker(''));
 rescanButton.addEventListener('click', () => loadLocations(true));
