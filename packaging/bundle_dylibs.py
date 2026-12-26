@@ -51,6 +51,43 @@ def otool_deps(path):
     return [line.split()[0] for line in lines if line.strip()]
 
 
+def rpaths(path):
+    out = subprocess.run(["otool", "-l", str(path)], capture_output=True, text=True, check=True)
+    lines = [line.strip() for line in out.stdout.splitlines()]
+    return [
+        lines[i + 2].split()[1]
+        for i, line in enumerate(lines)
+        if line == "cmd LC_RPATH" and lines[i + 2].startswith("path ")
+    ]
+
+
+def locate(dep, owner):
+    """The file on this machine that `owner` means by `dep`; None for a system library.
+
+    A Homebrew library may name its dependency by absolute path, or
+    relative to itself (@loader_path), or through its search list
+    (@rpath). The last two used to be passed over, and 1.1.0 was first
+    built without libbrotlicommon: every PDF export failed.
+    """
+    if dep.startswith(("/usr/lib/", "/System/")):
+        return None
+    if dep.startswith(HOMEBREW):
+        return os.path.realpath(dep)
+    here = str(Path(os.path.realpath(owner)).parent)
+    if dep.startswith("@loader_path/"):
+        candidates = [dep.replace("@loader_path", here, 1)]
+    elif dep.startswith("@rpath/"):
+        leaf = dep[len("@rpath/"):]
+        search = [r.replace("@loader_path", here, 1) for r in rpaths(owner)]
+        candidates = [f"{d}/{leaf}" for d in [*search, here, f"{HOMEBREW}/lib"]]
+    else:
+        candidates = []
+    for candidate in candidates:
+        if Path(candidate).exists():
+            return os.path.realpath(candidate)
+    sys.exit(f"cannot find {dep}, needed by {owner}")
+
+
 def install_name(path):
     out = subprocess.run(["otool", "-D", str(path)], capture_output=True, text=True, check=True)
     lines = [line for line in out.stdout.splitlines()[1:] if line.strip()]
@@ -67,20 +104,22 @@ def closure(seeds):
             continue
         found[real] = Path(install_name(real)).name
         for dep in otool_deps(real):
-            if dep.startswith(HOMEBREW):
-                dep_real = os.path.realpath(dep)
-                if dep_real != real and dep_real not in found:
-                    stack.append(dep_real)
+            dep_real = locate(dep, real)
+            if dep_real and dep_real != real and dep_real not in found:
+                stack.append(dep_real)
     return found
 
 
-def rewrite(target, mapping, prefix):
-    """Point every Homebrew reference in `target` at the bundled copy."""
+def rewrite(target, source, mapping, prefix):
+    """Point every non-system reference in `target` at the bundled copy.
+
+    `source` is the original file, which relative references are relative to.
+    """
     args = []
-    for dep in otool_deps(target):
-        if dep.startswith(HOMEBREW):
-            leaf = mapping[os.path.realpath(dep)]
-            args += ["-change", dep, f"{prefix}/{leaf}"]
+    for dep in otool_deps(source):
+        real = locate(dep, source)
+        if real and real != os.path.realpath(source):
+            args += ["-change", dep, f"{prefix}/{mapping[real]}"]
     if args:
         subprocess.run(["install_name_tool", *args, str(target)], check=True)
 
@@ -128,7 +167,7 @@ def main():
         shutil.copy2(real, dst)
         dst.chmod(0o755)
         subprocess.run(["install_name_tool", "-id", f"@loader_path/{leaf}", str(dst)], check=True)
-        rewrite(dst, lib_map, "@loader_path")
+        rewrite(dst, real, lib_map, "@loader_path")
         sign(dst, identity)
         print(f"  {leaf}")
 
@@ -136,21 +175,27 @@ def main():
         dst = helpers / Path(b).name
         shutil.copy2(os.path.realpath(b), dst)
         dst.chmod(0o755)
-        rewrite(dst, lib_map, "@executable_path/../Frameworks")
+        rewrite(dst, os.path.realpath(b), lib_map, "@executable_path/../Frameworks")
         sign(dst, identity)
         print(f"helper: {dst.name}")
 
-    # Nothing may still point at Homebrew.
-    leaks = []
+    # Every reference must be the system's or resolve to a file in the bundle.
+    broken = []
     for f in list(frameworks.glob("*.dylib")) + list(helpers.iterdir()):
+        own_id = install_name(f) if f.suffix == ".dylib" else None
         for dep in otool_deps(f):
-            if dep.startswith(HOMEBREW):
-                leaks.append((f.name, dep))
-    if leaks:
-        for name, dep in leaks:
-            print(f"LEAK {name} -> {dep}")
+            if dep == own_id or dep.startswith(("/usr/lib/", "/System/")):
+                continue
+            target = dep.replace("@loader_path", str(f.parent), 1).replace(
+                "@executable_path", str(app / "Contents" / "MacOS"), 1
+            )
+            if target.startswith(("@", HOMEBREW)) or not Path(target).exists():
+                broken.append((f.name, dep))
+    if broken:
+        for name, dep in broken:
+            print(f"UNRESOLVED {name} -> {dep}")
         sys.exit(1)
-    print("no Homebrew references remain")
+    print("every library reference resolves inside the bundle")
 
 
 if __name__ == "__main__":

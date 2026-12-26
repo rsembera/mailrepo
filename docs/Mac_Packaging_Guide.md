@@ -202,6 +202,9 @@ now the canonical release recipe:
 3. sign every remaining .so/.dylib individually, then readpst, then the
    .app with `--deep --options runtime --timestamp`
 4. `codesign --verify --deep --strict` + `spctl --assess`
+   then `python3 packaging/check_bundle.py dist/MailRepo.app`, with and
+   without Homebrew blocked (see its docstring). 1.1.0 passed every
+   signature and reference check once and could not export a PDF.
 5. ditto zip → `notarytool submit --keychain-profile "EdgeCase Notarization" --wait`
 6. `stapler staple dist/MailRepo.app`
 7. `dmgbuild -s packaging/dmg_settings.py "MailRepo" dist/MailRepo-<v>.dmg`
