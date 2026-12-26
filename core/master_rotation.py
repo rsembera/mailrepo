@@ -234,10 +234,10 @@ def rotate_master_key(
             progress_cb(
                 {"status": "counting", "message": "Interrupted rotation finished. Securing..."}
             )
-    recovery_key = _rotate_once(password, new_password, progress_cb)
-    if progress_cb:
-        progress_cb({"status": "complete", "message": "Master key rotated."})
-    return recovery_key
+    # No "complete" event from here. The caller sends it, together with the
+    # id under which the page can fetch the recovery key. A bare one from
+    # this function reached the page first, and the key was never shown.
+    return _rotate_once(password, new_password, progress_cb)
 
 
 def _rotate_once(

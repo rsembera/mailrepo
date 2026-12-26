@@ -488,7 +488,7 @@ class TestN1ResumedRotationStillShutsTheOldKeyOut:
         events = []
         key = mr.rotate_master_key(PASSWORD, "Another-Password-77", events.append)
         assert not old_credentials_open(state, old_file_key)
-        assert [e["status"] for e in events].count("complete") == 1
+        assert "complete" not in [e["status"] for e in events]  # the route sends it
         assert readable() == N
         client = restart(archive["app"])
         assert "Invalid password" in login(client).get_data(as_text=True)
@@ -645,3 +645,25 @@ class TestN5TrashedAncestorAndResume:
         assert touched == [] and done == [5]
         assert results["post_actions"]["failed"] == 1
         assert pending_commit.get_pending_commit() is None
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_the_first_complete_event_leads_to_the_recovery_key(archive, monkeypatch, interrupted):
+    """What the page does: follow the first "complete" it is sent."""
+    client, headers = archive["client"], archive["headers"]
+    if interrupted:
+        interrupt_rotation(monkeypatch)
+        client = restart(archive["app"])
+        login(client)
+        with client.session_transaction() as s:
+            headers = {"X-CSRF-Token": s["csrf_token"]}
+    job = client.post(
+        "/auth/api/rotate-master-key", json={"password": PASSWORD}, headers=headers
+    ).get_json()["job_id"]
+    stream = client.get(f"/auth/api/rotate-master-key-progress/{job}").get_data(as_text=True)
+    events = [json.loads(line[6:]) for line in stream.splitlines() if line.startswith("data: ")]
+    first = next(e for e in events if e["status"] == "complete")
+    page = client.get(f"/auth/rotate-master-key/done/{first.get('result_id')}")
+    assert page.status_code == 200
+    key = re.search(r"[A-Z2-7]{4}(?:-[A-Z2-7]{4}){7}", page.get_data(as_text=True)).group(0)
+    Encryption.verify_recovery_key(key)

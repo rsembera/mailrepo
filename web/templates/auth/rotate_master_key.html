@@ -166,6 +166,9 @@
                     case 'database': setWidth(90); break;
                     case 'finalizing': setWidth(95); break;
                     case 'complete':
+                        // Without the id there is no way to show the new
+                        // recovery key, so wait for the event that has it.
+                        if (!p.result_id) break;
                         setWidth(100);
                         es.close();
                         window.location.href = '/auth/rotate-master-key/done/' + p.result_id;
