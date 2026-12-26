@@ -44,7 +44,7 @@ echo "== Building venv (pinned runtime deps from requirements.lock)"
 # build needs no compiler (EdgeCase trick).
 python3 -m venv "$APP/venv"
 "$APP/venv/bin/pip" install -q --upgrade pip
-"$APP/venv/bin/pip" install -q -r "$REPO/requirements.lock" sqlcipher3-wheels
+"$APP/venv/bin/pip" install -q -r "$REPO/requirements.lock" sqlcipher3-wheels==0.5.7
 
 echo "== Copying PyGObject from system (pywebview's GTK bridge; EdgeCase step)"
 PYVER="$(python3 -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"

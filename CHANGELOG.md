@@ -9,7 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [1.1.0] — 2026-12-26
+
+**The last release with installers.** Later versions will be source code
+only. If you have 1.0.0, please update: in 1.0.0 a crafted email can run
+script inside the app. The macOS app now needs macOS 27.
+
 ### Security
+
+- **Updated libraries (Session 105).** WeasyPrint, Pillow, Brotli, pypdf
+  and Werkzeug had known security holes. Two could be reached by a
+  crafted email when it was exported to PDF or printed.
+- **"Open" on an attachment goes by its real file type (Session 105).**
+  An attachment could call itself a PDF and carry a file type that runs
+  commands when opened. Only documents and images can be opened now;
+  anything else can still be saved.
+- **Finishing an interrupted key rotation locks the old password out
+  (Session 105).** The unfinished rotation is completed and then the
+  archive is rotated once more, so a backup made in between is no way in.
+- Opening an email no longer lets Chrome contact a server the email
+  names in a nested frame (Session 105).
 
 - **The idle lock no longer depends on the page alone (Session 103).**
   The app's own three-second "is the server there?" check was being
@@ -44,7 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed the old in-memory folder export route and its unused front-end code; exports go through the export dialog (Session 103).
 - The About box shows the running version.
 - Removed the unused legacy importer (`core/importer.py`) and its `/api/import/mbox/scan` route (Session 103).
-- Development builds on `main` now identify as `1.1.0-dev` (terminal banner, web UI, backup manifests) instead of `1.0.0`.
 
 ### Added
 - **Folder loading behaves like a mail client (Session 97).** Opening an
@@ -103,6 +123,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An interrupted master-key rotation says so (Session 105).** If the
+  power went out partway, the archive opened normally, some mail did
+  not, and nothing explained it; a backup made in that state could not
+  recover it. The login screen now says what to do, backups carry what
+  is needed to finish, and a crash at the very last step is repaired at
+  the next login.
+- **Rotating the master key shows the new recovery key (Session 105).**
+  The page opened without it and said it was no longer available.
+- **Backups made before a rotation can be restored (Session 105).** They
+  were refused as "modified".
+- **A damaged database no longer locks you out (Session 105).** Login
+  and the recovery key both explain the problem and offer Restore.
+- **Mail is not filed into the trash (Session 105).** Mail staged for a
+  folder that was then trashed is refused, and stays on the server.
+- **Permanently deleting a folder after a discarded commit works
+  (Session 105).** It removed the mail and then failed.
+- **Gmail: mixed actions in one commit (Session 105).** After a single
+  "delete", a following "archive" or "trash" could act on a different
+  message.
+- Settings that fail to save say so. The restore screen asks for
+  confirmation in the app's own dialog. The box above an email list says
+  that it filters by sender and subject; Search Archive searches the full
+  text (Session 105).
 - **The login page is recognisable to password managers (Session 104).**
   After macOS 27.2.1, Safari stopped offering the saved master
   password on the login page. The form now carries a hidden username,
@@ -971,14 +1014,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.0.0] — Unreleased (dogfooding)
+## [1.0.0] — 2026-08-31
 
 The first stable release. Local-first encrypted email archiving for solo
 practitioners (lawyers, therapists, journalists, etc.) who need local
 control over sensitive client correspondence without cloud dependency.
-
-Rick is dogfooding 1.0 before tagging. This section captures what 1.0
-is; the date and tag will land when dogfooding settles.
 
 ### Added
 
@@ -1053,5 +1093,6 @@ is; the date and tag will land when dogfooding settles.
   change, the backup system (change detection, WAL-checkpoint no-op,
   interrupted-backup safety), and the commit-resume state machine.
 
-[Unreleased]: https://github.com/rsembera/mailrepo/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/rsembera/mailrepo/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/rsembera/mailrepo/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/rsembera/mailrepo/releases/tag/v1.0.0

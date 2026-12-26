@@ -17,18 +17,20 @@ Therapists, lawyers, accountants, and journalists handle sensitive client corres
 
 ## Download
 
-**Current release: [1.0.0](https://github.com/rsembera/mailrepo/releases/tag/v1.0.0)**
+**Current release: [1.1.0](https://github.com/rsembera/mailrepo/releases/tag/v1.1.0)**
+
+**If you have 1.0.0, please update.** In 1.0.0 a specially crafted email can run code inside MailRepo. Install 1.1.0 over it; your archive stays where it is.
 
 | Platform | File | SHA-256 |
 |---|---|---|
-| macOS 26+ (Apple Silicon) | [MailRepo-1.0.0.dmg](https://github.com/rsembera/mailrepo/releases/download/v1.0.0/MailRepo-1.0.0.dmg) | `2cce5321474f9ac373dc9a8c2b3c762464df2a1318443baaff13cc5dac76d3dc` |
-| Debian 13 (Trixie), amd64 | [mailrepo_1.0.0_amd64.deb](https://github.com/rsembera/mailrepo/releases/download/v1.0.0/mailrepo_1.0.0_amd64.deb) | `73c974df41511862d9b0fc862569162cc3c2f29cbd5d7c9ba027e136d8804d96` |
+| macOS 27+ (Apple Silicon) | [MailRepo-1.1.0.dmg](https://github.com/rsembera/mailrepo/releases/download/v1.1.0/MailRepo-1.1.0.dmg) | see the [release page](https://github.com/rsembera/mailrepo/releases/tag/v1.1.0) |
+| Debian 13 (Trixie), amd64 | [mailrepo_1.1.0_amd64.deb](https://github.com/rsembera/mailrepo/releases/download/v1.1.0/mailrepo_1.1.0_amd64.deb) | see the [release page](https://github.com/rsembera/mailrepo/releases/tag/v1.1.0) |
 
-The macOS app is signed and notarized. Install the .deb with `sudo apt install ./mailrepo_1.0.0_amd64.deb` — dependencies resolve automatically.
+The macOS app is signed and notarized. Install the .deb with `sudo apt install ./mailrepo_1.1.0_amd64.deb` — dependencies resolve automatically.
 
 Verify a download with `shasum -a 256 <file>` (macOS) or `sha256sum <file>` (Linux) and compare against the table.
 
-Windows is not yet supported (planned).
+1.1.0 is the last release with installers. Later versions will be source code only; see [Installing from Source](#installing-from-source).
 
 ---
 
@@ -102,32 +104,47 @@ MailRepo's internal server binds to `127.0.0.1` only and accepts no connections 
 
 ---
 
-## Running from Source
+## Installing from Source
 
-The packaged apps above are the recommended way to use MailRepo. Running from source is for development, other Linux distributions, or the curious.
+**1.1.0 is the last release with installers.** Later versions will be published as source code only. MailRepo has no update check, so watch the [repository](https://github.com/rsembera/mailrepo) for new versions.
 
-### Requirements
+You need Python 3.13 or later. The other packages below are for PDF export (Pango) and Outlook `.pst` import (libpst).
 
-- Python 3.13 or later
-- macOS or Linux
-- For PST import: `libpst` (`brew install libpst` / `sudo apt install pst-utils`)
-
-### Steps
+**macOS**, with [Homebrew](https://brew.sh):
 
 ```bash
+brew install python@3.14 pango libpst
+git clone https://github.com/rsembera/mailrepo.git
+cd mailrepo
+python3.14 -m venv venv
+./venv/bin/pip install -r requirements.txt
+./venv/bin/python main.py
+```
+
+**Linux** (Debian 13):
+
+```bash
+sudo apt install git python3-venv pst-utils libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
 git clone https://github.com/rsembera/mailrepo.git
 cd mailrepo
 python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-python main.py
+./venv/bin/pip install -r requirements.txt
+./venv/bin/python main.py
 ```
 
-Then open **http://localhost:5050** in your browser. (`python main.py --dev` enables auto-reload; `--port=8080` changes the port. To get the native desktop window instead of a browser tab, `pip install pywebview` and run `python launcher.py`.)
+Then open **http://localhost:5050** in your browser. (`--port=8080` changes the port.) On macOS you can have a desktop window instead: `./venv/bin/pip install pywebview`, then `./venv/bin/python launcher.py`.
+
+To update, quit MailRepo, then run `git pull` and the `pip install` line again.
 
 ### Data locations
 
-The packaged apps keep your archive in the standard per-user data directory — `~/Library/Application Support/MailRepo` on macOS, `~/.local/share/mailrepo` on Linux. Running from source defaults to the repository directory. Either way, `MAILREPO_DATA_DIR` overrides the location, and **backup = copy that folder**: everything MailRepo needs is in it, encrypted.
+The packaged apps keep your archive in `~/Library/Application Support/MailRepo` on macOS and `~/.local/share/mailrepo` on Linux, and so does `launcher.py`. `main.py` keeps it in the folder you cloned. To open an existing archive with `main.py`, set `MAILREPO_DATA_DIR` to its folder:
+
+```bash
+MAILREPO_DATA_DIR="$HOME/Library/Application Support/MailRepo" ./venv/bin/python main.py
+```
+
+Everything MailRepo needs is in that folder, encrypted.
 
 ### Troubleshooting
 

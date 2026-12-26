@@ -20,7 +20,7 @@ from setuptools import setup
 
 APP = ['launcher.py']  # desktop shell; `python main.py` stays the CLI entry point
 APP_NAME = 'MailRepo'
-APP_VERSION = '1.0.0'
+APP_VERSION = '1.1.0'
 
 # Third-party runtime dependencies.
 #
@@ -83,7 +83,7 @@ OPTIONS = {
         'CFBundleVersion': APP_VERSION,
         'CFBundleShortVersionString': APP_VERSION,
         'NSHighResolutionCapable': True,
-        'LSMinimumSystemVersion': '26.0',
+        'LSMinimumSystemVersion': '27.0',
         'NSRequiresAquaSystemAppearance': False,
     },
     'packages': THIRD_PARTY_PACKAGES + FIRST_PARTY_PACKAGES,
