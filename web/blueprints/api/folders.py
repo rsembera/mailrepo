@@ -14,6 +14,7 @@ from core.purge import purge_folders
 from utils.log import get_logger
 
 from . import api_bp
+from .commit import require_live_destination
 
 log = get_logger()
 
@@ -48,6 +49,10 @@ def create_folder():
 
     # Check for duplicate name at same level (excluding trashed folders)
     if parent_id:
+        try:
+            require_live_destination(parent_id)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
         existing = Database.fetchone(
             "SELECT id FROM folders WHERE name = ? AND parent_id = ? AND deleted_at IS NULL",
             (name, parent_id),

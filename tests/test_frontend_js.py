@@ -174,7 +174,7 @@ def test_print_uses_a_frame_that_cannot_run_script():
     printing = _mail_function("printEmail")
     assert "window.open" not in printing
     assert "document.write" not in printing
-    assert "buildPrintFrame(doc)" in printing
+    assert "buildPrintFrame(doc, " in printing
     assert "${printCsp(currentViewerContext.remoteLoaded === true)}" in printing
 
     frame = _mail_function("buildPrintFrame")

@@ -63,7 +63,7 @@ def restart(app):
     from web.blueprints import auth
 
     Encryption._rekey_in_progress = False
-    if getattr(Database, "_migration_thread", None) is not None:
+    if Database._migration_active:
         Database.release_after_migration()
     Database.close()
     Encryption.lock()
@@ -461,8 +461,163 @@ def test_settings_are_unaffected_by_a_rotation(archive):
     assert get_setting("session_timeout", "30") == "15"
 
 
-def test_f8_every_place_an_email_is_drawn_strips_nested_frames():
-    """The viewer and the print frame each write the HTML themselves."""
+def test_f8_every_place_an_email_is_drawn_goes_through_the_one_that_strips():
+    """The viewer and the print frame each write a document of their own."""
     js = (ROOT / "web/static/js/views/mail.js").read_text()
-    assert js.count("withoutNestedFrames(") == 2
-    assert "${html}</div></body>" not in js
+    assert js.count("placeEmailHtml(") == 2
+    assert '<div id="mr-email-root"></div>' in js and "${html}" not in js
+
+
+# ---- Second review, of the fixes themselves (N1-N5) ----
+
+
+def old_credentials_open(master_state: bytes, old_file_key: bytes) -> bool:
+    """Could someone with the old key and this state file open today's data?"""
+    from core.encryption import HKDF_INFO_DB_V2
+
+    master = Encryption._decrypt_v2_with_key(master_state, old_file_key)
+    return pc.database_opens_with(Encryption._derive_subkey_v2(master, HKDF_INFO_DB_V2).hex())
+
+
+class TestN1ResumedRotationStillShutsTheOldKeyOut:
+    def test_state_caught_in_a_backup_opens_nothing_afterwards(self, archive, monkeypatch):
+        old_file_key = Encryption._file_key_v2
+        interrupt_rotation(monkeypatch)
+        login(restart(archive["app"]))
+        state = mr.get_rotation_state_path().read_bytes()  # what a backup would carry
+        events = []
+        key = mr.rotate_master_key(PASSWORD, "Another-Password-77", events.append)
+        assert not old_credentials_open(state, old_file_key)
+        assert [e["status"] for e in events].count("complete") == 1
+        assert readable() == N
+        client = restart(archive["app"])
+        assert "Invalid password" in login(client).get_data(as_text=True)
+        assert login(client, "Another-Password-77").status_code == 302
+        Encryption.verify_recovery_key(key)
+
+    def test_stopped_in_the_second_pass_the_old_password_still_works(self, archive, monkeypatch):
+        interrupt_rotation(monkeypatch)
+        login(restart(archive["app"]))
+        with monkeypatch.context() as m:
+            cut_after(m, N + 3)  # all of the first pass, some of the second
+            with pytest.raises(PowerCut):
+                mr.rotate_master_key(PASSWORD, "Another-Password-77")
+        assert login(restart(archive["app"])).status_code == 302
+        mr.rotate_master_key(PASSWORD, "Another-Password-77")
+        assert readable() == N
+
+    def test_planting_the_old_files_does_not_undo_a_finished_rotation(self, archive):
+        """The state of a run that was never interrupted, put back afterwards."""
+        old_salt = Config.get_salt_path().read_bytes()
+        kept = {}
+        real = mr._save_state
+
+        def keep(master, key):
+            real(master, key)
+            kept["state"] = mr.get_rotation_state_path().read_bytes()
+
+        mr._save_state, saved = keep, mr._save_state
+        try:
+            mr.rotate_master_key(PASSWORD, "Another-Password-77")
+        finally:
+            mr._save_state = saved
+        new_salt = Config.get_salt_path().read_bytes()
+        client = restart(archive["app"])
+        Config.get_salt_path().write_bytes(old_salt)
+        mr.get_rotation_state_path().write_bytes(kept["state"])
+        assert login(client).status_code == 200  # refused
+        assert not Encryption.is_unlocked()
+        Config.get_salt_path().write_bytes(new_salt)
+        assert login(restart(archive["app"]), "Another-Password-77").status_code == 302
+
+    def test_the_pending_flag_never_outlives_a_login(self, archive):
+        set_setting(mr.REKEY_PENDING_SETTING, "1")
+        login(restart(archive["app"]))
+        assert get_setting(mr.REKEY_PENDING_SETTING, "") == ""
+
+
+class TestN2RecoveryKeyWithDamagedDatabase:
+    def test_it_explains_and_opens_restore(self, archive):
+        key = pc.rotate_recovery_key(PASSWORD)
+        restart(archive["app"])
+        TestF4DamagedDatabase().damage()
+        client = restart(archive["app"])
+        page = client.post("/auth/login/recovery", data={"recovery_key": key})
+        token = re.search(r'name="token" value="([^"]+)"', page.get_data(as_text=True)).group(1)
+        r = client.post(
+            "/auth/login/recovery/new-password",
+            data={"token": token, "password": "Another-Pass-77", "confirm": "Another-Pass-77"},
+        )
+        text = r.get_data(as_text=True)
+        assert r.status_code == 200 and "recovery key is correct" in text
+        assert client.get("/auth/restore").status_code == 200
+        assert Database._db_key is None
+
+
+class TestN3SecondCrashDuringTheUndo:
+    @pytest.mark.parametrize("point", ["record_current_tag", "rekey_database", "delete_setting"])
+    def test_the_next_login_simply_tries_again(self, archive, monkeypatch, point):
+        TestCrashBetweenRekeyAndKeyFile().crash(monkeypatch)
+        import core.keyfile_binding as kb
+
+        module = kb if point == "record_current_tag" else mr
+        real = getattr(module, point)
+
+        def after(*a, **k):
+            real(*a, **k)
+            raise PowerCut()
+
+        with monkeypatch.context() as m:
+            m.setattr(module, point, after)
+            with pytest.raises(PowerCut):
+                login(restart(archive["app"]))
+        assert login(restart(archive["app"])).status_code == 302
+        mr.rotate_master_key(PASSWORD)
+        assert readable() == N
+
+
+class TestN5TrashedAncestorAndResume:
+    def test_a_live_folder_under_a_trashed_one_is_refused(self, archive):
+        from web.blueprints.api.commit import require_live_destination
+
+        child = Database.execute(
+            "INSERT INTO folders (name, parent_id) VALUES ('Sub', ?)", (archive["folder"],)
+        ).lastrowid
+        require_live_destination(child)
+        Database.execute("UPDATE folders SET deleted_at = 1 WHERE id = ?", (archive["folder"],))
+        Database.commit()
+        with pytest.raises(ValueError, match="in the trash"):
+            require_live_destination(child)
+
+    def test_no_new_folder_under_a_trashed_one(self, archive):
+        archive["client"].delete(f"/api/folders/{archive['folder']}", headers=archive["headers"])
+        r = archive["client"].post(
+            "/api/folders",
+            json={"name": "New", "parent_id": archive["folder"]},
+            headers=archive["headers"],
+        )
+        assert r.status_code == 400
+
+    def test_a_resumed_commit_leaves_the_server_copy(self, archive, monkeypatch):
+        from core import pending_commit
+        from web.blueprints.api import progress_commit as live
+
+        archive["client"].delete(f"/api/folders/{archive['folder']}", headers=archive["headers"])
+        touched = []
+        monkeypatch.setattr(live.ImapPool, "acquire", lambda *a: touched.append(a))
+        done = []
+        monkeypatch.setattr(live, "mark_item_done", done.append)
+        item = {
+            "id": 5,
+            "source_action": "delete",
+            "item_data": {
+                "destinationFolderId": archive["folder"],
+                "sourceAccountId": 1,
+                "email": {"uid": "3"},
+            },
+        }
+        results = {"post_actions": {"success": 0, "failed": 0, "by_action": {}}}
+        list(live._apply_post_actions_from_pending("c", [item], results))
+        assert touched == [] and done == [5]
+        assert results["post_actions"]["failed"] == 1
+        assert pending_commit.get_pending_commit() is None

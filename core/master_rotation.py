@@ -29,7 +29,7 @@ from utils.backup import get_verified_latest_restore_point, retire_backup_mac_ke
 from utils.log import get_logger
 
 from .config import Config
-from .database import Database
+from .database import Database, delete_setting, get_setting, set_setting
 from .encryption import (
     HKDF_INFO_DB_V2,
     HKDF_INFO_FILE_V2,
@@ -54,6 +54,14 @@ from .password_change import (
 )
 
 log = get_logger(__name__)
+
+
+# Set inside the database just before it is rekeyed, removed once the key
+# file is in place. While it is there, and only then, the rekey may be
+# reversed at login: without that condition anyone able to put an old key
+# file and an old state file back could have MailRepo undo a rotation that
+# had finished.
+REKEY_PENDING_SETTING = "rekey_pending"
 
 
 class RotationError(EncryptionError):
@@ -108,6 +116,11 @@ def clear_finished_rotation_leftovers() -> None:
     state is needed to resume. If it cannot, it belongs to a master this
     archive no longer uses.
     """
+    # The database just opened with the key the key file describes, so no
+    # rekey is half-finished, whatever a crash left behind.
+    if get_setting(REKEY_PENDING_SETTING, ""):
+        delete_setting(REKEY_PENDING_SETTING)
+
     path = get_rotation_state_path()
     if not path.exists() or Encryption._file_key_v2 is None:
         return
@@ -165,15 +178,21 @@ def undo_half_finished_rekey() -> bool:
         Database.set_key(stranded_key)
         Database.acquire_for_migration()
         try:
+            if not get_setting(REKEY_PENDING_SETTING, ""):
+                log.warning("Not reversing a database rekey: none is recorded as unfinished")
+                return False
+            # The interrupted run may already have recorded the tag of the
+            # key file it never wrote; the one on disk is this archive's.
+            # Before the rekey, so that a second crash in here is repeated
+            # from the start and not mistaken for a replaced key file.
+            if Encryption.read_salt_blob()[:4] == SALT_MAGIC_V4:
+                record_current_tag(sole=True)
             rekey_database(current_db_key)
+            delete_setting(REKEY_PENDING_SETTING)
         finally:
             Database.release_after_migration()
-        Database.close()
-        Database.set_key(current_db_key)
-        # The interrupted run may already have recorded the tag of the key
-        # file it never wrote. The one on disk is this archive's.
-        if Encryption.read_salt_blob()[:4] == SALT_MAGIC_V4:
-            record_current_tag(sole=True)
+            Database.close()
+            Database.set_key(current_db_key)
         if check_password_change_interrupted() is None:
             _write_interruption_marker(None, phase=phase)
         log.warning("Reversed a half-finished database rekey; the operation can be run again")
@@ -195,6 +214,36 @@ def rotate_master_key(
     progress_cb: Optional[Callable[[dict], None]] = None,
 ) -> str:
     """Rotate the master key. Returns the NEW recovery key (display format).
+
+    Finishing an interrupted rotation takes two passes. While it was
+    unfinished, the new master sat in a state file wrapped under the old
+    key, and backups taken meanwhile carry that file (they would lose mail
+    without it). Whoever holds such a backup and the old password can
+    derive that master, which is what a rotation is meant to prevent. So
+    the interrupted run is completed, and then the archive is rotated once
+    more to a master no file has ever held under the old key.
+
+    ``new_password`` takes effect with the last pass, so if anything stops
+    this partway the password that works is still the old one.
+    """
+    if get_rotation_state_path().exists():
+        _rotate_once(password, None, progress_cb)
+        if progress_cb:
+            progress_cb(
+                {"status": "counting", "message": "Interrupted rotation finished. Securing..."}
+            )
+    recovery_key = _rotate_once(password, new_password, progress_cb)
+    if progress_cb:
+        progress_cb({"status": "complete", "message": "Master key rotated."})
+    return recovery_key
+
+
+def _rotate_once(
+    password: str,
+    new_password: Optional[str] = None,
+    progress_cb: Optional[Callable[[dict], None]] = None,
+) -> str:
+    """One full pass. Resumes an interrupted one if its state is there.
 
     ``new_password`` defaults to ``password``. The old recovery key is
     dead after this regardless: it wrapped a master that no longer opens
@@ -280,6 +329,7 @@ def rotate_master_key(
 
         Database.acquire_for_migration()
         try:
+            set_setting(REKEY_PENDING_SETTING, "1")
             rekey_database(new_db_key_hex)
             # Record the new key file's tag BEFORE the file lands, as the
             # password-change paths do. The database is already on the
@@ -291,14 +341,13 @@ def rotate_master_key(
                 progress_cb({"status": "finalizing", "message": "Writing new key file..."})
             Encryption.write_v3_salt_file(new_blob)
             Encryption._adopt_master(new_master, version=3)
+            delete_setting(REKEY_PENDING_SETTING)
         finally:
             Database.release_after_migration()
 
     clear_interruption_marker()
     clear_rotation_state()
 
-    if progress_cb:
-        progress_cb({"status": "complete", "message": "Master key rotated."})
     log.info(
         f"Master key rotated: {summary['files']} files, {summary['credentials']} credentials "
         f"re-encrypted; {summary['verified']} files verified, {summary['late']} converted late"

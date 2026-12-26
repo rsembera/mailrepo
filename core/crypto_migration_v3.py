@@ -37,10 +37,10 @@ the same master. The state file adds no exposure — it is encrypted under
 the key that already protects the archive — and is deleted once the
 migration completes.
 
-The database rekey plus key-file write at the end is NOT resumable — the
-same window password_change has. It is guarded the same way: a verified
-on-disk backup beforehand (non-overridable) and an interruption marker
-that lets the next launch explain itself.
+The database rekey plus key-file write at the end is a separate window. A
+crash inside it is reversed at the next login from the same state file
+(master_rotation.undo_half_finished_rekey). A verified on-disk backup
+beforehand (non-overridable) and an interruption marker cover the rest.
 """
 
 import secrets
@@ -51,7 +51,7 @@ from utils.backup import get_verified_latest_restore_point
 from utils.log import get_logger
 
 from .config import Config
-from .database import Database
+from .database import Database, delete_setting, set_setting
 from .encryption import (
     HKDF_INFO_DB_V2,
     HKDF_INFO_FILE_V2,
@@ -59,6 +59,7 @@ from .encryption import (
     Encryption,
     InvalidPasswordError,
 )
+from .master_rotation import REKEY_PENDING_SETTING
 from .password_change import (
     MAX_BACKUP_AGE_HOURS,
     _atomic_write_file,
@@ -264,6 +265,7 @@ def migrate_to_v3(
 
         Database.acquire_for_migration()
         try:
+            set_setting(REKEY_PENDING_SETTING, "1")
             rekey_database(new_db_key_hex)
 
             if progress_cb:
@@ -282,6 +284,7 @@ def migrate_to_v3(
             # stays non-overridable: it covers what that cannot.
             Encryption.write_v3_salt_file(blob)
             Encryption._adopt_master(master, version=3)
+            delete_setting(REKEY_PENDING_SETTING)
         finally:
             Database.release_after_migration()
 

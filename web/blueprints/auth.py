@@ -193,24 +193,26 @@ def _is_damage(error: Exception) -> bool:
     return "malformed" in text or "not a database" in text or "disk i/o" in text
 
 
-def _login_failed_on_database(error: Exception, restore_ctx: dict):
-    """The password is right and the database will not open. Say so."""
+def _login_failed_on_database(
+    error: Exception, restore_ctx: dict, proved: str = "Your password is correct"
+):
+    """The credential is right and the database will not open. Say so."""
     global _database_unreadable
 
     log.error(f"Database could not be opened at login: {error}")
-    Database.close()
+    Database.forget_key()
     Encryption.lock()
     session.clear()
 
     if _is_damage(error):
         _database_unreadable = True
         message = (
-            "Your password is correct, but MailRepo's database is damaged and will not "
+            f"{proved}, but MailRepo's database is damaged and will not "
             "open. Your backups are not affected."
         )
     else:
         message = (
-            "Your password is correct, but MailRepo could not open its database. Check "
+            f"{proved}, but MailRepo could not open its database. Check "
             "that the disk has free space and that MailRepo is not already running, "
             f"then try again. (Reported: {error})"
         )
@@ -1099,6 +1101,13 @@ def set_password_post_recovery():
             reset_password_with_recovery_key(recovery_key, password)
         except (PasswordChangeError, EncryptionError) as e:
             return render_template("auth/post_recovery_password.html", errors=[str(e)], token=token)
+        except sqlite3.DatabaseError as e:
+            # The recovery key was verified before this page could be
+            # reached: the same standing as a correct password.
+            _drop_recovery_handoff(token)
+            return _login_failed_on_database(
+                e, _restore_login_context(), proved="Your recovery key is correct"
+            )
 
         _drop_recovery_handoff(token)
 

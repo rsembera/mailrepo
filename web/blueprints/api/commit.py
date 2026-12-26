@@ -26,11 +26,20 @@ def require_live_destination(folder_id) -> None:
     the server, and left the only copy to be destroyed when the trash was
     emptied (pre-release review 2026-12, F6).
     """
-    folder = Database.fetchone("SELECT name, deleted_at FROM folders WHERE id = ?", (folder_id,))
-    if not folder:
-        raise ValueError("The destination folder no longer exists")
-    if folder["deleted_at"]:
-        raise ValueError(f"The destination folder \u201c{folder['name']}\u201d is in the trash")
+    seen = set()
+    while folder_id is not None and folder_id not in seen:
+        seen.add(folder_id)
+        folder = Database.fetchone(
+            "SELECT name, parent_id, deleted_at FROM folders WHERE id = ?", (folder_id,)
+        )
+        if not folder:
+            raise ValueError("The destination folder no longer exists")
+        if folder["deleted_at"]:
+            raise ValueError(f"The destination folder \u201c{folder['name']}\u201d is in the trash")
+        # Emptying the trash takes everything beneath a trashed folder too.
+        folder_id = folder["parent_id"]
+    if not seen:
+        raise ValueError("No destination folder was given")
 
 
 def create_archive_folder_from_path(archive_path: str, parent_folder_id: int) -> int:

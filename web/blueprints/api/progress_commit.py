@@ -44,6 +44,7 @@ from .commit import (
     commit_import_email,
     commit_import_folder,
     create_archive_folder_from_path,
+    require_live_destination,
 )
 from .progress import sse_message
 from .streaming import evict_cached_uids
@@ -456,6 +457,16 @@ def _apply_post_actions_from_pending(commit_id: str, items: list, results: dict)
     by_account = {}
     for item in items:
         item_data = item["item_data"]
+        # The folder may have been trashed since the mail was filed: a
+        # commit can be resumed days later. The server copy then stays.
+        if item["source_action"] and item["source_action"] != "leave":
+            try:
+                require_live_destination(item_data.get("destinationFolderId"))
+            except ValueError as e:
+                results["post_actions"]["failed"] += 1
+                logger.warning("Left on the server: %s", e)
+                mark_item_done(item["id"])
+                continue
         acc_id = item_data.get("sourceAccountId")
         if acc_id not in by_account:
             by_account[acc_id] = []

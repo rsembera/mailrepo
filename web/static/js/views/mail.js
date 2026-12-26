@@ -19,7 +19,7 @@ import { attachImageZoom, openImageLightbox } from '../components/image-lightbox
 import { showToast } from '../toast.js';
 import { showAlert } from '../modals.js';
 import { isViewableInBrowser } from '../attachment-types.js';
-import { withoutNestedFrames } from '../email-html.js';
+import { placeEmailHtml } from '../email-html.js';
 
 // DOM element references
 let contextTitle = null;
@@ -1808,9 +1808,11 @@ function renderHtmlBody(container, html, allowRemote = false) {
                 }
             </style>
         </head>
-        <body><div id="mr-email-root">${withoutNestedFrames(html)}</div></body>
+        <body><div id="mr-email-root"></div></body>
         </html>
     `);
+    // Before close(), so the frame's load event still waits for the images.
+    placeEmailHtml(doc, doc.getElementById('mr-email-root'), html);
     doc.close();
 
     // Click-to-zoom on inline images (see components/image-lightbox.js).
@@ -2076,7 +2078,7 @@ export async function printEmail() {
     }
     
     const body = email.html_body 
-        ? withoutNestedFrames(email.html_body)
+        ? email.html_body
             .replace(/<html[^>]*>/gi, '').replace(/<\/html>/gi, '')
             .replace(/<head[^>]*>[\s\S]*?<\/head>/gi, '')
             .replace(/<body[^>]*>/gi, '').replace(/<\/body>/gi, '')
@@ -2115,7 +2117,7 @@ export async function printEmail() {
         ${email.cc ? `<p><strong>Cc:</strong> ${escapeHtml(email.cc)}</p>` : ''}
         <p><strong>Date:</strong> ${escapeHtml(email.date || '')}</p>
     </div>
-    ${body}
+    <div id="mr-print-body">${email.html_body && !isDesktop() ? '' : body}</div>
     ${attachmentHtml}
 </body>
 </html>`;
@@ -2130,7 +2132,7 @@ export async function printEmail() {
     // Browser: print from a sandboxed frame. The document used to be
     // written into a new window, which shares this page's origin, so a
     // script or onerror handler in the email ran with the app's access.
-    const frame = buildPrintFrame(doc);
+    const frame = buildPrintFrame(doc, email.html_body ? body : null);
     let printed = false;
     const print = () => {
         if (printed) return;
@@ -2165,7 +2167,7 @@ export function printCsp(allowRemote) {
  * @param {string} doc - Complete HTML document
  * @returns {HTMLIFrameElement}
  */
-export function buildPrintFrame(doc) {
+export function buildPrintFrame(doc, emailHtml = null) {
     const frame = document.createElement('iframe');
     // allow-same-origin so this page can write the document and call
     // print(); allow-modals for the print dialog. No allow-scripts.
@@ -2176,6 +2178,9 @@ export function buildPrintFrame(doc) {
     const frameDoc = frame.contentDocument || frame.contentWindow.document;
     frameDoc.open();
     frameDoc.write(doc);
+    if (emailHtml !== null) {
+        placeEmailHtml(frameDoc, frameDoc.getElementById('mr-print-body'), emailHtml);
+    }
     frameDoc.close();
     return frame;
 }
