@@ -379,8 +379,8 @@ Version: 0.1.0
 Tested on: MacBook Air M4 (macOS), Safari/Chrome
 
 Issues found:
-- Rate limit lockout had no countdown timer (fixed: a65acc4)
-- Progress bar count text clipped (fixed: fa2687a)
+- Rate limit lockout had no countdown timer (fixed: 5e66250)
+- Progress bar count text clipped (fixed: 606049f)
 
 Next: Imports section (requires Mercury for test files)
 

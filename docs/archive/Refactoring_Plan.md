@@ -312,17 +312,17 @@ After each phase, verify:
 
 | Phase | Step | Status | Commit |
 |-------|------|--------|--------|
-| 1 | 1.1 utils.js | ✅ | c08e470 |
-| 1 | 1.2 state.js | ✅ | c08e470 |
-| 1 | 1.3 modals.js | ✅ | c08e470 |
-| 1 | 1.4 folder-tree.js | ✅ | ea49919 |
-| 1 | 1.5 email-list.js | ✅ | 2270a1c |
-| 1 | 1.6 sidebar.js | ✅ | 2491fde |
-| 1 | 1.7 mail.js | ✅ | d4bdf1e |
-| 1 | 1.8 staging.js | ✅ | 0f93ce4 |
-| 1 | 1.9 folder-mgmt.js | ✅ | 0b219f4 |
-| 1 | 1.10 trash.js | ✅ | b02e1b2 |
-| 1 | 1.11 app.js | ✅ | 335620a |
+| 1 | 1.1 utils.js | ✅ | 2665f90 |
+| 1 | 1.2 state.js | ✅ | 2665f90 |
+| 1 | 1.3 modals.js | ✅ | 2665f90 |
+| 1 | 1.4 folder-tree.js | ✅ | 36c96be |
+| 1 | 1.5 email-list.js | ✅ | 6f87fbb |
+| 1 | 1.6 sidebar.js | ✅ | 7da2fe5 |
+| 1 | 1.7 mail.js | ✅ | 858f089 |
+| 1 | 1.8 staging.js | ✅ | 416ce85 |
+| 1 | 1.9 folder-mgmt.js | ✅ | 4616f68 |
+| 1 | 1.10 trash.js | ✅ | 2c85b1e |
+| 1 | 1.11 app.js | ✅ | c73fc82 |
 | 2 | CSS modules | ✅ | 4530587 |
-| 3 | API split | ✅ | 877fdb0 |
-| 4 | Cleanup | ✅ | 0f9acf2 |
+| 3 | API split | ✅ | 8ac89e9 |
+| 4 | Cleanup | ✅ | b9f0c9f |

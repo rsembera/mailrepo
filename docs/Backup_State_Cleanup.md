@@ -1,6 +1,6 @@
 # Backup State Migration — Final Cleanup
 
-> **IMPLEMENTED 2026-06-14** (commit `c363fba`). The cleanup described below is
+> **IMPLEMENTED 2026-06-14** (commit `826b37b`). The cleanup described below is
 > done: both `refresh_hash_baseline()` calls and the function itself are
 > removed; the reference comment in `backups.py` is retained. Full suite green
 > (345 passed). Kept on file as a record of the migration's completion.

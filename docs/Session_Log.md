@@ -35,7 +35,7 @@ Test suite: 70 → 53 (the 17 removed are exactly the 12 migration tests + 1 get
 
 Production smoke-tested after the changes: logged in, browsed emails, confirmed decrypt works. Zero errors logged.
 
-Backup recovery note: v1 backups (the ~100 from before yesterday\'s migration) age out under the 6-month retention by November 29, 2026. Until then, restoring a v1 backup is theoretically possible by checking out commit `353ae2f` (the pre-cleanup state), running the migration against the v1 backup to bring it forward, then returning to current.
+Backup recovery note: v1 backups (the ~100 from before yesterday\'s migration) age out under the 6-month retention by November 29, 2026. Until then, restoring a v1 backup is theoretically possible by checking out commit `a019cf5` (the pre-cleanup state), running the migration against the v1 backup to bring it forward, then returning to current.
 
 ### Backup UX fixes (commit not yet pushed at log-write time)
 
@@ -86,7 +86,7 @@ So three real UX bugs (info message disappears too fast, status card doesn\'t up
 
 To get a today-dated recovery point, invoked `create_full_backup()` directly from a Python shell, bypassing the change-detection. Wrote `full_2026-05-29_091216.zip` (211.6 MiB, 1651 files, integrity verified end-to-end). Manifest now has 102 backups, fresh chain root for the day.
 
-### Encryption class refactor (`e59ca2b`)
+### Encryption class refactor (`f7d2fc6`)
 
 Rewrote `core/encryption.py` to support both v1 (PBKDF2 + Fernet, legacy) and v2 (Argon2id + HKDF-Expand + AES-256-GCM, current) side by side. Auto-detect on decrypt via the leading byte (0x02 = v2, anything else = v1 Fernet). During migration, both key sets can live in memory simultaneously so mid-walk archives keep working: v1 files decrypt via Fernet, v2 files via AES-256-GCM, new writes go out as v2.
 
@@ -100,7 +100,7 @@ Tests: 17 new in `test_encryption_v2.py` covering salt file format, wire format 
 
 All 52 tests green. Real-world unlock verified on Rick\'s live v1 archive before commit.
 
-### Plan doc reconciliation (`cdd5229`)
+### Plan doc reconciliation (`ac2c155`)
 
 After the Encryption commit, Rick asked whether the migration would address all the issues we\'d found. Honest answer was "mostly, not entirely" — and he wanted both the scope clarifications written down AND the broader DB threading concern folded in.
 
@@ -113,7 +113,7 @@ Updated `docs/Crypto_Refactor_Plan.md` to:
 
 Doc-only change. 126 insertions, 27 deletions.
 
-### Database threading lock (`076f3db`)
+### Database threading lock (`335471e`)
 
 Added `threading.RLock()` at the class level on `Database`, plus `_migration_active` bool + `_migration_thread_id` for the rekey exclusivity window. Every public DB method (`execute`, `executemany`, `fetchone`, `fetchall`, `commit`, `checkpoint`, `get_connection`, `set_key`, `transaction`) now wraps its body in `with cls._lock:` + `cls._check_migration()`. RLock (reentrant) because methods call each other (`fetchone` → `execute`, `transaction` → `get_connection`); a non-reentrant lock would deadlock on the same thread re-acquiring.
 
@@ -125,7 +125,7 @@ Tests: 6 new in `test_database_threading.py`: concurrent inserts from two thread
 
 All 58 tests green. Verified real-world unlock again before commit.
 
-### Migration module (`b7db944`)
+### Migration module (`7745391`)
 
 `core/migration.py` (577 lines) — the heart of the day\'s work. Two-phase structure with the per-file 0x02 version byte as the resumability hook.
 
@@ -170,7 +170,7 @@ All 70 tests still green. The SSE flow itself isn\'t unit-tested (it depends on 
 
 ### Where we are at end of day
 
-Committed and pushed: `e59ca2b` → `cdd5229` → `076f3db` → `b7db944` → (this commit).
+Committed and pushed: `f7d2fc6` → `ac2c155` → `335471e` → `7745391` → (this commit).
 
 **Backend is feature-complete.** Encryption class supports both versions. Database is thread-safe and migration-aware. Migration module handles both phases with halt-loud-on-corruption, atomic file replacement, full verification, and resumability. SSE endpoints stream progress to the browser. Unlock-resume detection handles all three mid-migration states.
 
@@ -185,7 +185,7 @@ The backup UX bugs from this morning, v2-native password change, and v1 cleanup 
 
 Picked back up around 9 PM. Three more commits, all on production:
 
-**Production migration on the real archive (`944b0aa` UI + the actual migration run, no new commit for the run itself).** Built the frontend banner + modal + progress UI consuming the SSE streams: `web/static/js/views/migration.js` (527 lines), `web/static/css/modules/migration.css` (~140 lines), banner + modal markup in `index.html`. Banner detects state on unlock and renders state-appropriate copy ('Migrate' / 'Resume' / 'Finalize'). Modal body re-renders for Phase 1 (preflight checklist + password) vs Phase 2 (backup-status check). Progress UI maps SSE stages to a single progress bar.
+**Production migration on the real archive (`158a27b` UI + the actual migration run, no new commit for the run itself).** Built the frontend banner + modal + progress UI consuming the SSE streams: `web/static/js/views/migration.js` (527 lines), `web/static/css/modules/migration.css` (~140 lines), banner + modal markup in `index.html`. Banner detects state on unlock and renders state-appropriate copy ('Migrate' / 'Resume' / 'Finalize'). Modal body re-renders for Phase 1 (preflight checklist + password) vs Phase 2 (backup-status check). Progress UI maps SSE stages to a single progress bar.
 
 Skipped the originally-planned Apollo testing and dry-run-on-a-copy after Rick correctly pushed back: the 8-test adversarial plan was over-engineered for a one-shot migration on a battery-powered laptop with a fresh full backup beside it. The production run IS the test; the first time the code touches a real-sized archive is where any unit-test-missed issue would surface, whether on a copy or the real thing. Same exposure, just one has the word 'test' in front of it.
 
@@ -195,15 +195,15 @@ Post-migration verification: salt file starts with `MRC2`, marker gone, all 1,64
 
 **Note on the count.** Rick caught that 1,634 (from earlier in the context) was stale — the actual archive holds 1,648 files. He'd committed 14 more since the older session figures were carried forward.
 
-**v2-native password change (`3f0e67a`).** Closed item 3 from the road to 1.0 in the same evening. Built `core/password_change.py` (336 lines) mirroring `core/migration.py`'s architecture: pure function `change_master_password(old, new, progress_cb)`, no Flask coupling, SSE wrapping in the auth blueprint via the same thread+queue bridge used for the migration. Same safety net: non-overridable backup-≤24h check at the top, halt-loud on file decrypt failure naming the specific file, atomic file replacement.
+**v2-native password change (`7d8558f`).** Closed item 3 from the road to 1.0 in the same evening. Built `core/password_change.py` (336 lines) mirroring `core/migration.py`'s architecture: pure function `change_master_password(old, new, progress_cb)`, no Flask coupling, SSE wrapping in the auth blueprint via the same thread+queue bridge used for the migration. Same safety net: non-overridable backup-≤24h check at the top, halt-loud on file decrypt failure naming the specific file, atomic file replacement.
 
 One architectural difference from the migration is worth noting: there's no version-byte distinction between 'encrypted under the old password's v2 key' and 'encrypted under the new password's v2 key' — both are 0x02-prefixed v2. The version byte tells you the cipher, not the key. So resumability is implemented via try-old-then-new-fallback: each file is attempted with the OLD file_key first; if that fails, the NEW file_key is attempted; if that also fails, halt loud. A previously-interrupted run resumes cleanly because already-migrated files decrypt under NEW. A truly corrupt file fails both and gets named in the error.
 
-`web/blueprints/auth.py` `change_password_progress` now branches on `Encryption.get_crypto_version()`. v2 path delegates to `change_master_password`. v1 path kept verbatim for completeness (dead code on Rick's now-v2 archive; removed in the upcoming v1 cleanup commit). Removed the 'not implemented for v2' guard that `39e0ce2` added as a placeholder. SSE event vocabulary matches the existing `settings.js` handler exactly (counting / counted / encrypting+current+total / credentials / database / finalizing / complete) so no frontend changes were needed for the password change itself.
+`web/blueprints/auth.py` `change_password_progress` now branches on `Encryption.get_crypto_version()`. v2 path delegates to `change_master_password`. v1 path kept verbatim for completeness (dead code on Rick's now-v2 archive; removed in the upcoming v1 cleanup commit). Removed the 'not implemented for v2' guard that `8c357fd` added as a placeholder. SSE event vocabulary matches the existing `settings.js` handler exactly (counting / counted / encrypting+current+total / credentials / database / finalizing / complete) so no frontend changes were needed for the password change itself.
 
 Rick ran the password change end-to-end on his live archive tonight: ~25 seconds for 1,648 files + credentials + DB rekey + salt file rewrite. Logged out and back in with the new password.
 
-**Logout-modal UX fix (also in `3f0e67a`).** Rick noticed the post-password-change auto-logout had a ~30-60s silent pause. Traced it to the auto-backup at `/auth/logout`: every one of the 1,648 files had a new mtime, so `has_file_changes()` returned True and a full backup ran. `settings.js`'s old behavior was to show a click-to-dismiss 'Password Changed' alert and then `window.location.href = '/auth/logout'`, leaving the user staring at the settings view for the duration of the backup with no feedback. Fix: replace the alert with a direct transition into the logout flow, reusing the existing `#logoutModal` with status text 'Saving backup of your re-encrypted archive. This may take up to a minute.' Pure UX change, no path that breaks the password change flow itself.
+**Logout-modal UX fix (also in `7d8558f`).** Rick noticed the post-password-change auto-logout had a ~30-60s silent pause. Traced it to the auto-backup at `/auth/logout`: every one of the 1,648 files had a new mtime, so `has_file_changes()` returned True and a full backup ran. `settings.js`'s old behavior was to show a click-to-dismiss 'Password Changed' alert and then `window.location.href = '/auth/logout'`, leaving the user staring at the settings view for the duration of the backup with no feedback. Fix: replace the alert with a direct transition into the logout flow, reusing the existing `#logoutModal` with status text 'Saving backup of your re-encrypted archive. This may take up to a minute.' Pure UX change, no path that breaks the password change flow itself.
 
 **End-of-day status.**
 
@@ -216,7 +216,7 @@ Two non-crypto items remain:
 4. Backup UX fixes (1-2h) — three known bugs from this morning's investigation
 5. v1 cleanup pass (~1h) — remove the dual-decode logic, the v1 PBKDF2 KDF, the cryptography.fernet import, the v1 branch from update_password, the v1 branch from change_password_progress
 
-All on `main` and pushed: `e59ca2b` → `cdd5229` → `076f3db` → `b7db944` → `39e0ce2` → `944b0aa` → `3f0e67a`. Seven commits, started 9 AM, finished ~10:30 PM with three real meals + one client meeting in between.
+All on `main` and pushed: `f7d2fc6` → `ac2c155` → `335471e` → `7745391` → `8c357fd` → `158a27b` → `7d8558f`. Seven commits, started 9 AM, finished ~10:30 PM with three real meals + one client meeting in between.
 
 **What's not fully verified.** Being honest about the edges of confidence:
 - Phase 1 migration: unit-tested + production-tested. High confidence.
@@ -236,7 +236,7 @@ None of these are vulnerabilities. They're "fewer test scaffolds than the migrat
 
 Three related improvements after Rick noticed a multi-second silence between clicking "Stage" on a thread and the email actually greying out. Question about the perceived lag turned into a discussion of three real issues, all addressed.
 
-### Stage Thread: pending-state feedback (`15f50e8`)
+### Stage Thread: pending-state feedback (`071d0b6`)
 
 The `find_thread` server call is genuinely slow — it issues 15-25 sequential IMAP commands (one SEARCH per wanted message-id in each direction, fetch_thread_headers on each match, repeat across the source folder + Sent + INBOX for up to 5 iterations). On NCF that's the few seconds Rick was seeing. The work is inherently sequential against a single IMAP connection; we can't safely parallelize.
 
@@ -246,7 +246,7 @@ Fix: while the request is in flight, the Staged Items rail button (#stagedRailBt
 
 Implementation in `web/static/js/components/thread-stage.js`: `_setStagedRailBusy(true/false)` helper toggles a `.busy` class and adds/removes the spinner element. CSS in `web/static/css/modules/layout.css` adds the pulse keyframe + spinner, both using `--rail-text-active` so they read correctly on the dark rail across all five themes.
 
-### Stage Thread: thread-size cap raised + validated setting (`0583a4f`, `efe3ab1`)
+### Stage Thread: thread-size cap raised + validated setting (`4590648`, `0875890`)
 
 Rick raised a sharper question while we were here: the `max_messages=100` cap in `find_thread` had been silently truncating long client matters and there was no way for the user to know or tweak it. Discussed three options:
 
@@ -256,9 +256,9 @@ Rick raised a sharper question while we were here: the `max_messages=100` cap in
 
 Two commits to ship it cleanly:
 
-**Commit `0583a4f`** — raised default to 500, added `THREAD_MAX_MESSAGES_DEFAULT/CEILING/FLOOR` constants in `core/imap.py`, and made `find_thread` self-clamp into `[FLOOR=10, CEILING=2000]` regardless of caller input. This is the defence-in-depth layer: even if a bad value reaches the function by some path other than the settings UI (manual DB edit, future bug, crafted API call), the server still can't be made to run an unbounded walk.
+**Commit `4590648`** — raised default to 500, added `THREAD_MAX_MESSAGES_DEFAULT/CEILING/FLOOR` constants in `core/imap.py`, and made `find_thread` self-clamp into `[FLOOR=10, CEILING=2000]` regardless of caller input. This is the defence-in-depth layer: even if a bad value reaches the function by some path other than the settings UI (manual DB edit, future bug, crafted API call), the server still can't be made to run an unbounded walk.
 
-**Commit `efe3ab1`** — added the user-facing setting:
+**Commit `0875890`** — added the user-facing setting:
 - `GET/POST /api/settings/thread-max-messages` endpoint with allowed-set validation (100/250/500/1000/2000). Anything outside that set returns 400. Mirrors the trash-retention / session-timeout pattern exactly.
 - Dropdown in Settings → Email Accounts using the existing `custom-select` component. Defaults to 500. A fixed option list is self-validating — there's no free-text field to type a stupid number into.
 - `/api/threads/find` now reads the stored setting and passes it through to `find_thread`. Falls back to the module default if missing/unparseable; `find_thread` clamps regardless.
@@ -267,7 +267,7 @@ Two validation layers — UI dropdown + server allowed-set check + `find_thread`
 
 While diagnosing the original report I also confirmed something Rick had asked about: starting Stage Thread from the middle or end of a thread does correctly stage the whole exchange. `find_thread` walks both directions (backwards via References/In-Reply-To headers, forwards by searching for messages that reply to each known id), with each newly-found message contributing its own headers back into the wanted set. Five iterations of fan-out until no new messages turn up. The ordering in the result is normalized to date-ascending. No bug here, working as designed; only caveat is that broken/missing References headers on some intermediate message can clip a branch.
 
-### Sidebar: auto-refresh IMAP folder list on expand (`e26636e`)
+### Sidebar: auto-refresh IMAP folder list on expand (`87949f6`)
 
 Rick noticed his NCF Mail sidebar in MailRepo didn't show "Mortgage 2026" — a folder he'd created on the server weeks ago. Compared MailRepo's tree against Apple Mail's view of the same NCF account; several folders were missing or stale (Ethics Complaint 2 absent, Taxes 2024 still showing as Taxes).
 
@@ -291,10 +291,10 @@ Rick tested by collapsing and re-expanding NCF Mail; the missing folders appeare
 
 | Commit | What |
 |---|---|
-| `15f50e8` | Stage Thread: pending-state feedback on the rail button |
-| `0583a4f` | Stage Thread: raise thread-size default to 500, add hard ceiling |
-| `efe3ab1` | Stage Thread: make max thread size a validated setting |
-| `e26636e` | Sidebar: auto-refresh IMAP folder list on account expand |
+| `071d0b6` | Stage Thread: pending-state feedback on the rail button |
+| `4590648` | Stage Thread: raise thread-size default to 500, add hard ceiling |
+| `0875890` | Stage Thread: make max thread size a validated setting |
+| `87949f6` | Sidebar: auto-refresh IMAP folder list on account expand |
 
 ### What's pending
 
@@ -345,17 +345,17 @@ Two pieces of work today: built the flagging feature spec'd in `docs/Flagging_Pl
 
 Followed the design doc closely. Five checkpoints, each landed as its own commit so each step was independently testable:
 
-1. **`dea0f0d`** — schema column (`flagged_at INTEGER` on messages) + threaded the field through the four existing endpoints (search, folder emails, single email, trashed emails). Foundation, nothing user-visible yet.
+1. **`83c15e8`** — schema column (`flagged_at INTEGER` on messages) + threaded the field through the four existing endpoints (search, folder emails, single email, trashed emails). Foundation, nothing user-visible yet.
 
-2. **`93e195c`** — `PATCH /api/messages/<id>/flag` endpoint, star toggle button in the viewer's action bar (archive-only, hidden otherwise), theme-aware via a new `--color-star` CSS variable defaulting to `--color-primary` per theme. End-to-end toggle path works: click → server update → icon swap.
+2. **`6f3187c`** — `PATCH /api/messages/<id>/flag` endpoint, star toggle button in the viewer's action bar (archive-only, hidden otherwise), theme-aware via a new `--color-star` CSS variable defaulting to `--color-primary` per theme. End-to-end toggle path works: click → server update → icon swap.
 
-3. **`b713fd5`** — read-only star indicator on flagged email-list rows. Placed next to the date so the row layout stays consistent across flagged/unflagged rows. Unflagged rows show nothing — no empty-star placeholders.
+3. **`a1c7325`** — read-only star indicator on flagged email-list rows. Placed next to the date so the row layout stays consistent across flagged/unflagged rows. Unflagged rows show nothing — no empty-star placeholders.
 
-4. **`72933aa`** — Starred pseudo-folder in the sidebar with its own view: `GET /api/messages/flagged` returns all flagged emails sorted by `flagged_at DESC`, each row shows the folder path so the user knows where each starred email lives. Clicking opens the standard viewer; prev/next walks the starred set.
+4. **`40b068f`** — Starred pseudo-folder in the sidebar with its own view: `GET /api/messages/flagged` returns all flagged emails sorted by `flagged_at DESC`, each row shows the folder path so the user knows where each starred email lives. Clicking opens the standard viewer; prev/next walks the starred set.
 
-5. **`dbb1e81`** — `s` keyboard shortcut to toggle the star from the viewer. Verified `s` was unbound before claiming it.
+5. **`989375a`** — `s` keyboard shortcut to toggle the star from the viewer. Verified `s` was unbound before claiming it.
 
-**Polish along the way (`7ad1102`):** context-aware unstar. Unstarring from within the Starred view drops the row immediately rather than leaving a stale entry behind. Required a small dance: `inStarredContext` flag in `starred.js`, exported `dropFromStarredList` for the mail.js toggle handler to call, and avoiding `renderEmailList()` in that context (which would have overwritten the Starred template with the regular folder-list template — that produced a clear "rows lose folder paths and gain action buttons" bug during testing).
+**Polish along the way (`fe0aed2`):** context-aware unstar. Unstarring from within the Starred view drops the row immediately rather than leaving a stale entry behind. Required a small dance: `inStarredContext` flag in `starred.js`, exported `dropFromStarredList` for the mail.js toggle handler to call, and avoiding `renderEmailList()` in that context (which would have overwritten the Starred template with the regular folder-list template — that produced a clear "rows lose folder paths and gain action buttons" bug during testing).
 
 Rick noted during testing that unstarring from a regular folder view should NOT remove the row (the list isn't filtered by star status); only the Starred view filters that way. The context check honors that.
 
@@ -367,7 +367,7 @@ Diagnosed and discussed two fix tiers:
 - **"V1" fix:** clearer messaging on the Delete Folders button. Rick called this out as papering over the problem: "you wouldn't necessarily know, clicking the Delete Folders button, that it will also delete emails that are listed separately in the Emails tab."
 - **The right fix:** decouple individually-trashed emails from their folder entirely, so the cascade can't reach them.
 
-Took the right fix. Schema change (`581d17e`):
+Took the right fix. Schema change (`ba47f2a`):
 - `messages.folder_id` is now nullable (was `NOT NULL`)
 - New `messages.original_folder_id INTEGER` with `FK ON DELETE SET NULL`
 
@@ -390,13 +390,13 @@ The `empty_trash` endpoint required no logic change — it already scoped to `fo
 
 | Commit | What |
 |---|---|
-| `dea0f0d` | Flagging: schema column + thread flagged_at through existing endpoints |
-| `93e195c` | Flagging: PATCH /flag endpoint + viewer star toggle |
-| `b713fd5` | Flagging: read-only star indicator on flagged list rows |
-| `72933aa` | Flagging: Starred pseudo-folder view |
-| `7ad1102` | Flagging: context-aware unstar in Starred view |
-| `dbb1e81` | Flagging: 's' keyboard shortcut |
-| `581d17e` | Decouple individually-trashed emails from their folder |
+| `83c15e8` | Flagging: schema column + thread flagged_at through existing endpoints |
+| `6f3187c` | Flagging: PATCH /flag endpoint + viewer star toggle |
+| `a1c7325` | Flagging: read-only star indicator on flagged list rows |
+| `40b068f` | Flagging: Starred pseudo-folder view |
+| `fe0aed2` | Flagging: context-aware unstar in Starred view |
+| `989375a` | Flagging: 's' keyboard shortcut |
+| `ba47f2a` | Decouple individually-trashed emails from their folder |
 
 ### Trash decoupling tested + a string/number bug surfaced
 
@@ -404,7 +404,7 @@ Rick tested the decoupling fix and reported a separate bug: trashing a folder di
 
 Tracked it to a string-vs-number mismatch in `deleteFolder`. The sidebar passes `row.dataset.id` (always a string) through `onFolderSelect(id)` → `selectView({ type: 'folder', id })`, so `state.currentView.id` is a string when set from a sidebar click. But `deletedFolderIds` is built from `state.folders[].id` (numbers from the backend). Array `.includes()` is strict equality, so `[33].includes("33")` was silently false — the view-clearing branch never fired.
 
-Fix in `db2b34f` (one-liner in folder-mgmt.js): use `.some(fid => fid == currentId)` instead of `.includes`, matching the loose-equality pattern used elsewhere in the codebase for folder ID comparisons. Verified working.
+Fix in `30c13ac` (one-liner in folder-mgmt.js): use `.some(fid => fid == currentId)` instead of `.includes`, matching the loose-equality pattern used elsewhere in the codebase for folder ID comparisons. Verified working.
 
 ### What's pending
 - **Apollo pull.** That machine is now several commits behind; pull before next session there.
@@ -417,11 +417,11 @@ Fix in `db2b34f` (one-liner in folder-mgmt.js): use `.some(fid => fid == current
 
 Three polish items after Stage Thread shipped this morning.
 
-### Archive folder right-click: "Delete" → "Trash" (commit `5fd688a`)
+### Archive folder right-click: "Delete" → "Trash" (commit `6c4c775`)
 
 The action soft-deletes a folder (sets `deleted_at`) — folders go to Trash where they can be restored. The flow always said "Move to Trash" on the confirm button and in the body, but the menu label and modal title said "Delete", which was misleading. Renamed both. Kept the danger styling and trash icon — still a destructive action even if reversible. Internal function name `deleteFolder` left unchanged; renaming would touch a dozen call sites for no user-facing benefit. Trash view permanent-delete and Settings account-delete still correctly say "Delete" (those are genuinely destructive).
 
-### Flagging feature design doc (commit `1810a5b`)
+### Flagging feature design doc (commit `40b9ed0`)
 
 Drafted `docs/Flagging_Plan.md` (225 lines) for a single-color star/flag feature on archived emails. Scope decisions made during the conversation:
 
@@ -436,7 +436,7 @@ Drafted `docs/Flagging_Plan.md` (225 lines) for a single-color star/flag feature
 
 Build slated for next session, 6-8 hour estimate.
 
-### Prev/Next navigation for archived emails (commit `eb7fede`)
+### Prev/Next navigation for archived emails (commit `da2a632`)
 
 Chevron-up (previous, newer) and chevron-down (next, older) buttons in the viewer action bar. Scope decisions:
 
@@ -451,9 +451,9 @@ Verified end-to-end against Rick's real archive.
 
 | Commit | What |
 |---|---|
-| `5fd688a` | Rename archive-folder 'Delete' action to 'Trash' |
-| `1810a5b` | Add Flagging Plan design doc |
-| `eb7fede` | Add prev/next navigation for archived emails |
+| `6c4c775` | Rename archive-folder 'Delete' action to 'Trash' |
+| `40b9ed0` | Add Flagging Plan design doc |
+| `da2a632` | Add prev/next navigation for archived emails |
 
 ### What's pending for next session
 
@@ -473,33 +473,33 @@ Deviated from the design doc's phasing in one place: built header-walk FIRST and
 
 ### What got built
 
-**Backend (commit `20b2337`):**
+**Backend (commit `62a40e0`):**
 - `core/imap.py`: `get_special_folder()` extended with `'sent'`. Verified against Rick's real accounts — NCF returns `'Sent'`, both Gmail accounts return `'[Gmail]/Sent Mail'`.
 - `core/imap.py`: new `fetch_thread_headers(uid)` — light fetch of MESSAGE-ID, IN-REPLY-TO, REFERENCES, FROM, SUBJECT, DATE.
 - `core/imap.py`: new `find_thread(source_folder, source_uid, also_search_folders, max_messages=100, max_iterations=5, deadline_seconds=10)`. Bidirectional walk via IN-REPLY-TO and REFERENCES. Returns sorted-by-date list with `truncated` and `timed_out` flags.
 - `web/blueprints/api/threads.py` (new): `POST /api/threads/find` endpoint. Auto-includes Sent folder + INBOX (if source is elsewhere) in the search. Handles IMAPError → 502, unexpected → 500.
 
-**Frontend (commit `93cdf4d`):**
+**Frontend (commit `19d5a19`):**
 - New `messages-square` icon in the email viewer's action bar, hidden by default. `_updateStageThreadButton(context)` shows it only when `context.type === 'account'` (live IMAP).
 - `web/static/js/components/thread-stage.js` (new, lazy-loaded): opens the existing folder-tree picker (`openChangeDestinationModal`), POSTs to `/api/threads/find`, then writes each thread member into `state.staged` with the same shape the existing staging code produces.
 
 **Polish during end-to-end testing:**
-- `991f58d` — modal z-index bumped to 1050 so the folder picker sits above the email viewer overlay (both were at 1000; viewer won the DOM-order tie). Latent bug; would have hit any modal opened from the viewer.
-- `7f61164` — `openChangeDestinationModal` accepts `confirmLabel`; Stage Thread passes `'Stage'` instead of the default `'Move'`. Also removed a redundant pre-stage confirmation modal — the Review screen IS the audit step, an extra confirm is friction without value.
-- `22bb64c` — staged entries keyed by UID (not `message_id`) to match the existing `email-list.js` renderer convention, so rows gray out correctly.
-- `18b4273` — call `renderEmailList()` after staging so the visual indicator updates without requiring a manual refresh.
+- `6160c7d` — modal z-index bumped to 1050 so the folder picker sits above the email viewer overlay (both were at 1000; viewer won the DOM-order tie). Latent bug; would have hit any modal opened from the viewer.
+- `ef01f29` — `openChangeDestinationModal` accepts `confirmLabel`; Stage Thread passes `'Stage'` instead of the default `'Move'`. Also removed a redundant pre-stage confirmation modal — the Review screen IS the audit step, an extra confirm is friction without value.
+- `0e986d1` — staged entries keyed by UID (not `message_id`) to match the existing `email-list.js` renderer convention, so rows gray out correctly.
+- `ff058f8` — call `renderEmailList()` after staging so the visual indicator updates without requiring a manual refresh.
 
 ### Collateral bugs found and fixed
 
 Three pre-existing bugs surfaced while testing against Rick's real "Swarna" two-message exchange (a Gmail-mobile picture message with no body text, two attached images):
 
-1. **Live email viewer dropped image-only emails entirely (`8c4696c`, regression fix in `9f98d17`):** Gmail mobile attaches images with BOTH `Content-Disposition: attachment` AND `Content-ID`. The old `fetch_full` logic treated any image part with a Content-ID as inline and skipped it from the attachments list — even when the html body had no `cid:` references. Result: invisible to the user.
+1. **Live email viewer dropped image-only emails entirely (`aca2b1e`, regression fix in `6693edb`):** Gmail mobile attaches images with BOTH `Content-Disposition: attachment` AND `Content-ID`. The old `fetch_full` logic treated any image part with a Content-ID as inline and skipped it from the attachments list — even when the html body had no `cid:` references. Result: invisible to the user.
 
    Fix: pre-scan the html for actually-referenced cids, only treat a part as inline if its Content-ID is in that set. Also added a visually-empty-body detector in `renderEmailContent` that falls through to a placeholder when the html is just `<div dir="auto"></div>` and attachments are present.
 
-   The `9f98d17` follow-up removed a redundant `import re` inside `fetch_full` that was triggering `UnboundLocalError` — Python compile-time scoping promoted all `re` references in the function to local, the new pre-scan code used `re` before the inner import statement, hit unbound local. Module already imports `re` at the top, so the inner imports were pure cruft.
+   The `6693edb` follow-up removed a redundant `import re` inside `fetch_full` that was triggering `UnboundLocalError` — Python compile-time scoping promoted all `re` references in the function to local, the new pre-scan code used `re` before the inner import statement, hit unbound local. Module already imports `re` at the top, so the inner imports were pure cruft.
 
-2. **Archived email viewer had the same bug (`1a0c639`):** `web/blueprints/api/emails.py` has its own parsing logic (separate from `fetch_full`) for the `/api/folders/<folder_id>/emails/<message_id>` route. Same too-eager Content-ID handling. Fixed with the same approach, factored into a `_collect_referenced_cids(msg)` helper used by both `get_archived_email` and `download_archived_attachment` (must match filtering so indices line up).
+2. **Archived email viewer had the same bug (`fab54df`):** `web/blueprints/api/emails.py` has its own parsing logic (separate from `fetch_full`) for the `/api/folders/<folder_id>/emails/<message_id>` route. Same too-eager Content-ID handling. Fixed with the same approach, factored into a `_collect_referenced_cids(msg)` helper used by both `get_archived_email` and `download_archived_attachment` (must match filtering so indices line up).
 
 ### Verified end-to-end
 
@@ -509,16 +509,16 @@ Real two-message exchange on NCF: header-walk finds both ends (INBOX uid=129995 
 
 | Commit | What |
 |---|---|
-| `c3ee80f` | (May 16, Apollo) Stage Thread design doc |
-| `20b2337` | Stage Thread: backend |
-| `93cdf4d` | Stage Thread: frontend |
-| `8c4696c` | Live viewer: fix image-only emails appearing blank |
-| `9f98d17` | Fix UnboundLocalError regression from 8c4696c |
-| `991f58d` | Modal z-index above email viewer overlay |
-| `7f61164` | Stage Thread polish: confirm button label, drop redundant confirmation |
-| `22bb64c` | Stage Thread: key staged entries by UID for visual indicator |
-| `18b4273` | Stage Thread: re-render list after staging so rows gray out |
-| `1a0c639` | Archive viewer: same image-only fix as the live viewer |
+| `1420438` | (May 16, Apollo) Stage Thread design doc |
+| `62a40e0` | Stage Thread: backend |
+| `19d5a19` | Stage Thread: frontend |
+| `aca2b1e` | Live viewer: fix image-only emails appearing blank |
+| `6693edb` | Fix UnboundLocalError regression from aca2b1e |
+| `6160c7d` | Modal z-index above email viewer overlay |
+| `ef01f29` | Stage Thread polish: confirm button label, drop redundant confirmation |
+| `0e986d1` | Stage Thread: key staged entries by UID for visual indicator |
+| `ff058f8` | Stage Thread: re-render list after staging so rows gray out |
+| `fab54df` | Archive viewer: same image-only fix as the live viewer |
 
 ### Deferred
 
@@ -532,7 +532,7 @@ Real two-message exchange on NCF: header-walk finds both ends (INBOX uid=129995 
 
 ## May 16, 2026 — Stage Thread design doc (Apollo)
 
-Drafted `docs/Stage_Thread_Plan.md` (242 lines) on Apollo: a "Stage thread to..." action for the live email viewer. One-click filing of an entire conversation across Inbox and Sent. Scope intentionally narrow — live IMAP only, no archive-side threading, no schema changes, no recipient-based bulk pull. Pushed as `c3ee80f`. Build slated for the next session.
+Drafted `docs/Stage_Thread_Plan.md` (242 lines) on Apollo: a "Stage thread to..." action for the live email viewer. One-click filing of an entire conversation across Inbox and Sent. Scope intentionally narrow — live IMAP only, no archive-side threading, no schema changes, no recipient-based bulk pull. Pushed as `1420438`. Build slated for the next session.
 
 ---
 
@@ -583,7 +583,7 @@ The website at `/home/rick/Websites/mailrepo-website` (last updated April 1) was
 
 - **`docs.html`** — added a new "Exporting" section under "Using MailRepo," between Searching and Retention Vault. Covers the three entry points (folder, search, batch select), the three output formats (PDF / .eml ZIP / both), AES-256 encryption with passphrase handling and recipient-tooling notes, attachment handling (PDFs merged on the back, images and other types as sibling files), saving and reveal, and the "Load remote images" toggle. Sidebar nav updated to match.
 - **`index_final.html`** — replaced the outdated "How it works" line ("export individual threads when you need them") with a more accurate description, and added a fourth feature card.
-- Verified all factual claims against actual source code on Apollo (which had been six weeks behind — pulled to current `011859d` first). Caught and corrected three inaccuracies in my first draft: Windows 11 native AES support shouldn't be cheerleaded since MailRepo doesn't target Windows, the cover page doesn't actually carry the source folder name for batch-select exports (backend ignores the frontend's nicely-formatted label and uses `"{N} selected emails"`), and PDF appendices are referenced in each email's attachment list with a labeled appendix page — not "in the cover."
+- Verified all factual claims against actual source code on Apollo (which had been six weeks behind — pulled to current `973169e` first). Caught and corrected three inaccuracies in my first draft: Windows 11 native AES support shouldn't be cheerleaded since MailRepo doesn't target Windows, the cover page doesn't actually carry the source folder name for batch-select exports (backend ignores the frontend's nicely-formatted label and uses `"{N} selected emails"`), and PDF appendices are referenced in each email's attachment list with a labeled appendix page — not "in the cover."
 
 ### Files changed (app repo)
 
@@ -612,7 +612,7 @@ The website at `/home/rick/Websites/mailrepo-website` (last updated April 1) was
 
 `renderHtmlBody` in `mail.js` was sizing the iframe to its content using three timed `setTimeout` snapshots (100ms / 500ms / 1s). If layout shifted after the third snapshot — slow images, web fonts loading, late CSS — the iframe stayed at the old height and its built-in scrollbar appeared on top of the parent\'s.
 
-### Fix part 1 — vertical scrollbar (commit `541ede2`)
+### Fix part 1 — vertical scrollbar (commit `e94028d`)
 
 Two complementary changes:
 
@@ -621,7 +621,7 @@ Two complementary changes:
 
 Also added `display: block` on the iframe element to remove the small inline-element baseline gap that was making the scroll area subtly taller than visible content.
 
-### Fix part 2 — horizontal scrollbar (commit `5dfe162`)
+### Fix part 2 — horizontal scrollbar (commit `0938501`)
 
 After the vertical fix, a horizontal scrollbar appeared on emails with wide content. Common cause: 600–700px fixed-width tables (most email templates), long unbroken URLs, wide images. Same approach as Gmail / Apple Mail in their reading panes: hide horizontal overflow entirely and constrain wide content to fit.
 
@@ -685,12 +685,12 @@ JS syntax checks pass. App boots without import errors. The change-destination m
 
 **Root cause:** `.app-container` used `min-height: 100vh`, so the document grew with its content rather than being capped at the viewport. The sidebar (which hosts the long folder tree) had `overflow: hidden` but no fixed height, so when the folder tree got tall it pushed the parent past the viewport, and the page itself became the scroll context. From the user's perspective: clicking a folder caused the email list to "open below" the visible area.
 
-**Fix (commit `3881be4`):** Switched the layout to a fixed-height shell.
+**Fix (commit `ccdfabc`):** Switched the layout to a fixed-height shell.
 - `.app-container`: `height: 100vh` + `overflow: hidden` so the document is exactly one viewport tall, never more.
 - `.sidebar`: `height: 100%` + `overflow-y: auto` so the folder tree scrolls inside its own pane.
 - `.main-content` already had `overflow: hidden` and `.email-list` already had `flex: 1; overflow-y: auto`, so the right side was already correctly set up — it just needed the parent to stop growing.
 
-**Follow-up (commit `f064d81`):** First fix introduced nested scrollbars — the new outer `.sidebar` scroll layered on top of the existing `.section-content.expanded { max-height: 500px; overflow-y: auto }` per-section caps. Three nested scrollbars in some cases. Removed the per-section caps so each section grows naturally and only the outer sidebar scrolls. One scrollbar per pane, no nesting.
+**Follow-up (commit `5c57845`):** First fix introduced nested scrollbars — the new outer `.sidebar` scroll layered on top of the existing `.section-content.expanded { max-height: 500px; overflow-y: auto }` per-section caps. Three nested scrollbars in some cases. Removed the per-section caps so each section grows naturally and only the outer sidebar scrolls. One scrollbar per pane, no nesting.
 
 Trade-off: when many sections are expanded simultaneously, the user may need to scroll past one to reach the next. Acceptable for the visual cleanliness.
 
@@ -1030,7 +1030,7 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
 
 ### Security Review
 
-1. **CSRF protection for API endpoints** (`461bf6b`)
+1. **CSRF protection for API endpoints** (`40fb9b3`)
    - Added CSRF token generation at login, stored in Flask session
    - Token embedded in `<meta name="csrf-token">` tag on every page
    - Extended existing fetch interceptor in base.html to auto-inject `X-CSRF-Token` header on all POST/PUT/DELETE/PATCH requests
@@ -1050,7 +1050,7 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
 - `web/templates/base.html` — Meta tag + fetch interceptor extension
 
 **Commits:**
-- `461bf6b` — Add CSRF protection for all state-changing API requests
+- `40fb9b3` — Add CSRF protection for all state-changing API requests
 
 ---
 
@@ -1062,29 +1062,29 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
 
 ### Bug Fixes
 
-1. **Backup directory portability fix** (`e8105a3`)
+1. **Backup directory portability fix** (`aeda38e`)
    - Backups weren't being found after moving app from `/Users/rick/apps/mailrepo` to `/Users/rick/Applications/mailrepo`
    - Root cause: manifest.json stored absolute `backup_dir` path at backup creation time
    - Fix: Always use current `get_backups_dir()` instead of stored path from manifest
    - Affected functions: `list_backups()`, `get_restore_points()`, `cleanup_old_backups()`
 
-2. **Double scrollbar on Backups page** (`afbe57c`, `770dfbb`)
+2. **Double scrollbar on Backups page** (`0ce4d53`, `98b4128`)
    - Backups view was showing two scrollbars
    - Fix: Added CSS `:has()` rule to disable parent scroll when showing backups view
 
-3. **Sidebar folder tree broken** (`770dfbb`)
+3. **Sidebar folder tree broken** (`98b4128`)
    - Archive folders rendering with huge spacing, children appearing inline instead of below
    - Root cause: `backups-view.css` had global `.folder-item` rule with `display: flex`
    - Fix: Scoped all folder-item rules to `.folder-picker-container .folder-item`
 
 ### Logging Improvements
 
-1. **Suppress polling log messages** (`afbe57c`, `8edf172`)
+1. **Suppress polling log messages** (`0ce4d53`, `5667ccc`)
    - Added `PollingFilter` class to filter out noisy werkzeug logs
    - Suppresses: `/api/session-status`, `/api/keepalive`, heartbeat `HEAD /` requests
    - Also suppresses static file 304 responses
 
-2. **Backup on shutdown with logging** (`1caa02d`)
+2. **Backup on shutdown with logging** (`448aa3e`)
    - Added shutdown handlers (SIGINT, SIGTERM) like EdgeCase
    - Checkpoints WAL before backup
    - Checks backup frequency setting to determine if backup needed
@@ -1092,11 +1092,11 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
    - Runs post-backup command if configured
 
 **Commits:**
-- `e8105a3` — Fix: Always use current backups directory, not stored path from manifest
-- `afbe57c` — Fix: Double scrollbar on Backups page, suppress polling log messages
-- `1caa02d` — Add backup on shutdown with logging (like EdgeCase)
-- `8edf172` — Suppress static file 304 responses and all polling status codes from logs
-- `770dfbb` — Fix: Scope folder-item styles to backup picker only
+- `aeda38e` — Fix: Always use current backups directory, not stored path from manifest
+- `0ce4d53` — Fix: Double scrollbar on Backups page, suppress polling log messages
+- `448aa3e` — Add backup on shutdown with logging (like EdgeCase)
+- `5667ccc` — Suppress static file 304 responses and all polling status codes from logs
+- `98b4128` — Fix: Scope folder-item styles to backup picker only
 
 **Status:** All backup and logging issues resolved. App is now portable (can be moved to different directory).
 
@@ -1142,14 +1142,14 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
 - Discussion: MailRepo's "curated archive" model is the right scope; don't try to compete with corporate archiving software
 
 **Commits:**
-- `50a5f40` — UI polish: remove debug logging, breadcrumb wrapping, remove redundant back button
-- `7e9764c` — Add full breadcrumb trail to archive folder navigation
-- `dd4ccd9` — Replace subfolder pills with inline links, remove Archive root from breadcrumbs
-- `3cdfb96` — Fix: Skip beforeunload warning on logout
-- `35aabf6` — Update docs for Session 19
-- `72c401d` — Add IMAP folder breadcrumbs and subfolder navigation (matches archive view)
-- `6f1e7c0` — Fix: Remove duplicate subfolder detection in IMAP navigation
-- `0b0ab2b` — Fix: IMAP navigation cache lookup with string/number accountId
+- `0177d7e` — UI polish: remove debug logging, breadcrumb wrapping, remove redundant back button
+- `b630e43` — Add full breadcrumb trail to archive folder navigation
+- `c942e97` — Replace subfolder pills with inline links, remove Archive root from breadcrumbs
+- `873275b` — Fix: Skip beforeunload warning on logout
+- `2b6b5ab` — Update docs for Session 19
+- `04bd21e` — Add IMAP folder breadcrumbs and subfolder navigation (matches archive view)
+- `195b246` — Fix: Remove duplicate subfolder detection in IMAP navigation
+- `20d1c28` — Fix: IMAP navigation cache lookup with string/number accountId
 
 **Status:** Navigation consistency complete. Refactoring plan documented. Ready for next session.
 
@@ -1165,11 +1165,11 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
 
 ### Features Implemented
 
-1. **Grey out staged folders** (`bda9a6d`)
+1. **Grey out staged folders** (`2fff114`)
    - Folders already staged now appear greyed out with disabled checkboxes in folder selection view
    - Matches existing behavior for staged emails (visual consistency)
 
-2. **ZIP export for archive folders** (`719291b`, `fa7efcc`)
+2. **ZIP export for archive folders** (`69460aa`, `aa0460a`)
    - Full implementation of folder export feature
    - Backend endpoint decrypts `.eml.enc` files on the fly
    - Builds ZIP with folder structure preserved
@@ -1205,11 +1205,11 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
 - Added inline-icon class for icons in links
 
 **Commits:**
-- `bda9a6d` — Fix: Grey out already-staged folders in folder selection view
-- `719291b` — Add: ZIP export for archive folders
-- `fa7efcc` — Fix: SQLCipher Row object doesn't support .get() in ZIP export
-- `148ac47` — Change: Selecting a parent folder now auto-selects all children
-- `6a11ac4` — Remove dead checkbox-based folder selection code
+- `2fff114` — Fix: Grey out already-staged folders in folder selection view
+- `69460aa` — Add: ZIP export for archive folders
+- `aa0460a` — Fix: SQLCipher Row object doesn't support .get() in ZIP export
+- `c23401e` — Change: Selecting a parent folder now auto-selects all children
+- `ad7307a` — Remove dead checkbox-based folder selection code
 - (additional commits for UI redesign work)
 
 **Status:** ZIP export working. Folder selection now cascades to children. Dead code removed (~115 lines).
@@ -1266,14 +1266,14 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
    - Inspired by Zoom's theme naming (Bloom, Agave, Rose, Classic)
 
 **Commits:**
-- `2ce9c2a` — Improve add account UX and remove Gmail-specific references
-- `01e21fc` — Fix dark mode theme switching
-- `2c23258` — Fix theme/font option swatches in dark mode
-- `d2dc810` — Fix theme swatch borders in dark mode
-- `ce8cf27` — Remove shadow/border from theme swatches in dark mode
-- `2d58cde` — Fix dark mode CSS variable specificity
-- `17b225e` — Keep theme/font selectors light for consistent swatch visibility
-- `4a6ccb5` — Add Bloom and Rose themes, rename existing themes
+- `c7493ad` — Improve add account UX and remove Gmail-specific references
+- `e363048` — Fix dark mode theme switching
+- `ddddf1d` — Fix theme/font option swatches in dark mode
+- `1bf03c7` — Fix theme swatch borders in dark mode
+- `a3367e2` — Remove shadow/border from theme swatches in dark mode
+- `316660c` — Fix dark mode CSS variable specificity
+- `b8e7368` — Keep theme/font selectors light for consistent swatch visibility
+- `8611476` — Add Bloom and Rose themes, rename existing themes
 
 **Status:** Development environment working on Mercury. Theme system expanded with 5 professional themes.
 
@@ -1327,7 +1327,7 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
 - `README.md` — Complete rewrite
 
 **Commits:**
-- `9f136c6` — Migrate to SQLCipher for full database encryption
+- `3f54587` — Migrate to SQLCipher for full database encryption
 
 **Status:** Core security model complete. Database and all emails encrypted at rest. Full-text search working.
 
@@ -1369,12 +1369,12 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
    - Convert to dicts before passing to template
 
 **Commits:**
-- `12ada1e` — Fix: disable beforeunload warning when navigating to Review page
-- `f9a64f7` — Update sidebar when creating folder from stage modal
-- `43fd722` — Redesign Review page: three-pane layout, account names, fix date/alignment, custom dropdowns
-- `5f84dc1` — Add duplicate detection - skip emails already in destination folder
-- `0f50dbc` — Fix: convert Row objects to dicts for JSON serialization in review page
-- `e0f4b48` — Add ability to view archived emails with decryption support
+- `c991381` — Fix: disable beforeunload warning when navigating to Review page
+- `f737c81` — Update sidebar when creating folder from stage modal
+- `8e44b82` — Redesign Review page: three-pane layout, account names, fix date/alignment, custom dropdowns
+- `08c083a` — Add duplicate detection - skip emails already in destination folder
+- `8364cbc` — Fix: convert Row objects to dicts for JSON serialization in review page
+- `ddd32fd` — Add ability to view archived emails with decryption support
 
 **Discussion — Security & Search:**
 - Identified that subject/sender are stored unencrypted in SQLite — security gap
@@ -1406,9 +1406,9 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
    - More intuitive - one click to see your mail
 
 **Commits:**
-- `48e810e` — Fix IMAP folder quoting for names with spaces
-- `64fcb0c` — Add horizontal scroll to sidebar for long folder names
-- `4f0e6b6` — Auto-select INBOX when clicking account name
+- `1236a49` — Fix IMAP folder quoting for names with spaces
+- `824f443` — Add horizontal scroll to sidebar for long folder names
+- `d5f39bf` — Auto-select INBOX when clicking account name
 
 **Status:** All fixes complete. Ready for continued testing.
 
@@ -1449,9 +1449,9 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
    - HTML content rendered in sandboxed iframe
 
 **Commits:**
-- `cf5fdda` — Replace Gmail OAuth with IMAP, add mbox/eml import, styled modals
-- `5209eb3` — Fix IMAP folder loading in main view
-- `2e2a37e` — Add folder caching, email viewer panel
+- `484f4d4` — Replace Gmail OAuth with IMAP, add mbox/eml import, styled modals
+- `da532c9` — Fix IMAP folder loading in main view
+- `4305819` — Add folder caching, email viewer panel
 
 **Status:** IMAP working, folder caching in place, email viewer functional. Ready for testing.
 
@@ -1488,9 +1488,9 @@ Comprehensive review of all security-critical code paths. Full results in `docs/
    - No dead code remaining
 
 **Commits:**
-- `61886c2` — Simplify appearance settings
-- `e4d8e76` — Start with all sections collapsed  
-- `964c237` — Refactor settings.html
+- `ee1f945` — Simplify appearance settings
+- `a714528` — Start with all sections collapsed  
+- `2290806` — Refactor settings.html
 - `2459638` — Refactor review.html
 
 **Status:** Codebase is clean and well-organized. Ready for next phase of work.
@@ -1720,10 +1720,10 @@ All major design decisions have been resolved. Ready to continue building.
 - Database class-level state refactor (testability only, no functional impact)
 
 ### Commits
-- `2af76f6` — Code quality cleanup: DRY violations, N+1 queries, edge cases
-- `622ae83` — Handle IMAP \Noselect folders (e.g. [Gmail] container)
-- `f37923b` — Filter out deleted ghost messages from IMAP search results
-- `b5bd662` — Invalidate folder cache when missing noselect field
+- `2b4fbbc` — Code quality cleanup: DRY violations, N+1 queries, edge cases
+- `2573e6f` — Handle IMAP \Noselect folders (e.g. [Gmail] container)
+- `5c6e8dd` — Filter out deleted ghost messages from IMAP search results
+- `9e63f9f` — Invalidate folder cache when missing noselect field
 
 
 ---
@@ -1738,8 +1738,8 @@ All major design decisions have been resolved. Ready to continue building.
 - **Stale data diagnosis** — "file is not a database" error was caused by new `.salt` (from aborted first-run) paired with old `mailrepo.db` (encrypted with different salt). Fix: delete mismatched database file.
 
 ### Commits
-- `5d37375` — Fix database reset: delete .secret_key and lock encryption
-- `bb20719` — Fix segfault on database reset: don't lock encryption mid-request
+- `2a88a3f` — Fix database reset: delete .secret_key and lock encryption
+- `8c4c481` — Fix segfault on database reset: don't lock encryption mid-request
 
 
 ---
@@ -1767,8 +1767,8 @@ Checked MailRepo against 5 bugs found in Synesius:
 - Applied to both login and first-run setup flows
 
 ### Commits
-- `fa2687a` — Fix clipped text in progress bar count
-- `20ae895` — Fix session race condition on login (Safari/Firefox double-login bug)
+- `606049f` — Fix clipped text in progress bar count
+- `962b719` — Fix session race condition on login (Safari/Firefox double-login bug)
 
 
 ---
@@ -1797,16 +1797,16 @@ Checked MailRepo against 5 bugs found in Synesius:
 - Shortened "Select All" to "All" for toolbar space
 
 ### Commits
-- `bb85ac7` — Fix search not finding email body text (HTML preference, reindex endpoint)
-- `9035e95` — Add sort options to email list (date, sender, subject)
+- `331b6f0` — Fix search not finding email body text (HTML preference, reindex endpoint)
+- `5f945e6` — Add sort options to email list (date, sender, subject)
 - `71d4e67` — Shorten Select All button label to All
-- `b863783` — Replace native sort select with icon dropdown in Trash view
-- `47e950f` — Fix Trash folders empty state showing search message with no query
-- `742ee86` — Auto-flip custom select dropdown when near screen edge
-- `754d6c8` — Fix restore modal not appearing (wrong class toggle)
-- `4d58e41` — Wire up restore execution on server startup
-- `683e0bd` — Fix cancel restore triggering unsaved settings warning
-- `3300a4c` — Fix restore modal button alignment (modal-buttons -> modal-actions)
+- `9289e31` — Replace native sort select with icon dropdown in Trash view
+- `2ad6a29` — Fix Trash folders empty state showing search message with no query
+- `40baf3b` — Auto-flip custom select dropdown when near screen edge
+- `995810f` — Fix restore modal not appearing (wrong class toggle)
+- `74dd0f5` — Wire up restore execution on server startup
+- `ccafb75` — Fix cancel restore triggering unsaved settings warning
+- `04f1782` — Fix restore modal button alignment (modal-buttons -> modal-actions)
 
 
 
@@ -1844,10 +1844,10 @@ Implemented folder-level retention system for compliance workflows. Folders can 
 - Modal width increased to prevent calendar clipping
 
 ### Commits
-- `8c7f2dc` — Add Retention Vault feature (database, API, frontend, UI)
-- `0a92a23` — Align Vault view styling with Trash view
-- `38f96a7` — Fix duplicate overdueCount declaration in vault.js
-- `91fd117` — Move Vault icon before Trash in left rail
+- `0fe68c5` — Add Retention Vault feature (database, API, frontend, UI)
+- `712a903` — Align Vault view styling with Trash view
+- `ec4a0d2` — Fix duplicate overdueCount declaration in vault.js
+- `b90f7e0` — Move Vault icon before Trash in left rail
 
 
 ---
@@ -1890,13 +1890,13 @@ v3 can ship the same way without touching v2 files.
   blocking the UI is the right behavior).
 
 ### Commits
-- `e59ca2b` — Encryption: dual v1/v2 class with Argon2id + AES-256-GCM
-- `cdd5229` — Crypto plan: fold DB threading lock into scope
-- `076f3db` — Database: thread-safety lock + migration exclusivity flag
-- `b7db944` — Migration: two-phase v1->v2 crypto migration module
-- `39e0ce2` — Migration: SSE blueprint + unlock-resume detection
-- `944b0aa` — Migration UI: banner + modal + Phase 1/2 progress
-- `3f0e67a` — Password change: v2-native flow + logout-modal post-change
+- `f7d2fc6` — Encryption: dual v1/v2 class with Argon2id + AES-256-GCM
+- `ac2c155` — Crypto plan: fold DB threading lock into scope
+- `335471e` — Database: thread-safety lock + migration exclusivity flag
+- `7745391` — Migration: two-phase v1->v2 crypto migration module
+- `8c357fd` — Migration: SSE blueprint + unlock-resume detection
+- `158a27b` — Migration UI: banner + modal + Phase 1/2 progress
+- `7d8558f` — Password change: v2-native flow + logout-modal post-change
 
 
 ---
@@ -1915,7 +1915,7 @@ on the frontend that runs into Session 38.
   v2-only).
 - Deleted the migration module, blueprint, banner, modal, and SSE
   endpoint — all the v1->v2 scaffolding from Session 36.
-- v1 migration code preserved in git history at `353ae2f` as a
+- v1 migration code preserved in git history at `a019cf5` as a
   reference template if/when a future v3 migration ships.
 
 **Backup UX fixes + 1.0 ship:**
@@ -1955,14 +1955,14 @@ on the frontend that runs into Session 38.
 
 ### Commits
 - `9337954` — v1 cleanup pass: strip Fernet/PBKDF2 + delete migration
-- `85fc21d` — Backup UX fixes + Session_Log: ships 1.0
-- `8efb8be` — Post-1.0: README crypto refresh + Post_1_0_Backlog.md
-- `75b1cca` — Backlog: strike phantom Future_Backup_Refactor entry
-- `2a9f880` — Cleanup: split progress.py into three focused modules
-- `5fdf7f1` — Add unit tests for core/password_change.py (15 tests)
-- `0ff4c67` — Item 4: CHANGELOG.md + docs/ archive cleanup + .gitignore fix
-- `0da63d9` — Frontend cleanup: delegation helper + starred.js (1st)
-- `650e1c1` — Frontend cleanup: trash.js (2nd) + binding pattern refined
+- `3092d03` — Backup UX fixes + Session_Log: ships 1.0
+- `36dbd79` — Post-1.0: README crypto refresh + Post_1_0_Backlog.md
+- `070ff2f` — Backlog: strike phantom Future_Backup_Refactor entry
+- `6c3694f` — Cleanup: split progress.py into three focused modules
+- `847d045` — Add unit tests for core/password_change.py (15 tests)
+- `ce9724f` — Item 4: CHANGELOG.md + docs/ archive cleanup + .gitignore fix
+- `69880a5` — Frontend cleanup: delegation helper + starred.js (1st)
+- `e61f396` — Frontend cleanup: trash.js (2nd) + binding pattern refined
 
 
 ---
@@ -2070,17 +2070,17 @@ conversion done.
   `skipBeforeUnloadWarning` (internal self-reference in app.js).
 
 ### Commits
-- `5e798d6` — export-modal.js (3rd)
-- `b18a43b` — review.js (4th)
-- `34341c5` — folder-mgmt.js (5th) + context-menu.js
-- `c6695e4` — settings.js (6th) + About credit update
-- `1b747e7` — folder-selection.js (7th)
-- `498345a` — vault.js (8th)
-- `7cca298` — email-list.js (9th) + mail.js/app.js callbacks
-- `da54946` — mail.js (10th)
-- `8368bd5` — Search view UX: live search + X-in-input + always-show Export
-- `12bf631` — Consolidate closeModal: one canonical implementation
-- `1604c94` — Template inline onclicks -> data-tpl-action (11th, final)
+- `61d3bd1` — export-modal.js (3rd)
+- `df447b0` — review.js (4th)
+- `bab302c` — folder-mgmt.js (5th) + context-menu.js
+- `2fea893` — settings.js (6th) + About credit update
+- `a4af0ef` — folder-selection.js (7th)
+- `6f21cb2` — vault.js (8th)
+- `a0ef152` — email-list.js (9th) + mail.js/app.js callbacks
+- `fa4a72d` — mail.js (10th)
+- `7f558d4` — Search view UX: live search + X-in-input + always-show Export
+- `c029b55` — Consolidate closeModal: one canonical implementation
+- `f0b82a1` — Template inline onclicks -> data-tpl-action (11th, final)
 
 
 ---
@@ -2143,13 +2143,13 @@ blueprints, then `exports.py` and `importer.py`. IMAP/PDF tiers are
 high-cost/low-ROL and likely skippable.
 
 ### Commits
-- `e1b3d11` — Security: password-change credentials server-side, not in cookie
-- `4da009a` — Security: validate folder color server-side
-- `2eebb99` — Backup: atomic, crash-safe state-file and manifest writes
-- `4400c33` — API: return JSON on uncaught errors for /api/ paths
-- `efb74d2` — Frontend/cleanup: bind modal pickers once; narrow bare except
-- `c81c34e` — Tests: backup change detection + interrupted-backup safety
-- `181ea22` — Docs: code-review findings + resolutions; nav-map schema; changelog
+- `b396d1e` — Security: password-change credentials server-side, not in cookie
+- `6c120ad` — Security: validate folder color server-side
+- `6884891` — Backup: atomic, crash-safe state-file and manifest writes
+- `fa2d5ae` — API: return JSON on uncaught errors for /api/ paths
+- `de4d2f2` — Frontend/cleanup: bind modal pickers once; narrow bare except
+- `9ba2c67` — Tests: backup change detection + interrupted-backup safety
+- `318b0ea` — Docs: code-review findings + resolutions; nav-map schema; changelog
 
 
 ### Continued — Test coverage plan + pending_commit tests
@@ -2167,8 +2167,8 @@ vs discard, and the source-key helpers. Suite 85 -> 104, all green.
 Next session: Tier 1 auth-flow tests, then the Tier 2 API blueprints.
 
 ### Commits (continued)
-- `9989da5` — Docs: test coverage plan
-- `1085f7f` — Tests: commit-resume state machine (pending_commit, 19 tests)
+- `b476a8b` — Docs: test coverage plan
+- `7e280b6` — Tests: commit-resume state machine (pending_commit, 19 tests)
 
 
 ### Continued — Website docs: v2 crypto stack
@@ -2235,7 +2235,7 @@ Per the coverage plan, next is Tier 2: the API blueprints (`emails`,
 test-client template.
 
 ### Commits
-- `891b095` — Tests: auth-flow suite (auth.py, 22 tests)
+- `baff431` — Tests: auth-flow suite (auth.py, 22 tests)
 
 
 ---
@@ -2299,11 +2299,11 @@ pass `json={}` in the test. Anything testing a POST route with an
 optional body needs the same.
 
 ### Commits
-- `dc1fb43` — Tests: emails API (api/emails.py, 28 tests)
-- `522e2b4` — Tests: imports + export API (api/imports.py, 19 tests)
-- `dc40021` — Tests: accounts API (api/accounts.py, 23 tests)
-- `5d490fa` — Tests: commit workflow (commit.py + progress_commit.py, 22 tests)
-- `905e1ee` — Tests: threads + settings API (api/threads.py, api/settings.py, 20 tests)
+- `7bb2aa5` — Tests: emails API (api/emails.py, 28 tests)
+- `aa3d777` — Tests: imports + export API (api/imports.py, 19 tests)
+- `0e35770` — Tests: accounts API (api/accounts.py, 23 tests)
+- `14318aa` — Tests: commit workflow (commit.py + progress_commit.py, 22 tests)
+- `faad595` — Tests: threads + settings API (api/threads.py, api/settings.py, 20 tests)
 - (this entry) — Docs: Session 41 log; coverage plan + Navigation_Map + changelog to 238
 
 ### On the horizon
@@ -2382,9 +2382,9 @@ run green (3m55s). One module per commit, as usual.
   were already pushed.
 
 ### Commits
-- `396280f` — Tests: exports pipeline (api/exports.py, 39 tests)
-- `025a7d5` — Tests: importer (core/importer.py, 29 tests)
-- `6e90bad` — Tests: sync cache + detect_server (core/sync_cache.py, core/imap.py, 14 tests)
+- `e3ff76e` — Tests: exports pipeline (api/exports.py, 39 tests)
+- `d024ab0` — Tests: importer (core/importer.py, 29 tests)
+- `af24e46` — Tests: sync cache + detect_server (core/sync_cache.py, core/imap.py, 14 tests)
 - (this entry) — Docs: Session 42 log; coverage plan + Navigation_Map + changelog to 320
 
 ### On the horizon
@@ -2426,14 +2426,14 @@ pulled it current before the code changes.
   the lesson reinforced: verify claims against source, the doc can drift.
 
 **Lint pass (ruff E/F/W/I), two commits, suite green at 320 throughout:**
-- `56639a1` — substantive: all 32 bare `except:` → `except Exception:`
+- `eba3d09` — substantive: all 32 bare `except:` → `except Exception:`
   (also a real fix in the SSE generators, which had been swallowing
   `GeneratorExit`); 37 F-rule removals (unused imports/locals, a
   duplicate `parsedate_to_datetime` import, empty f-strings, the dead
   `old_db_key_hex` derivation in the password-change verify path); split
   a semicolon idiom; `per-file-ignores` documenting the intentional
   route-registration imports and `sys.path` entry point / dev scripts.
-- `31f921b` — cosmetic: 1119 whitespace + import-ordering fixes,
+- `65cc2e0` — cosmetic: 1119 whitespace + import-ordering fixes,
   behavior-preserving.
 
 Codebase is now ruff-clean except for 171 whitespace-inside-string
@@ -2456,8 +2456,8 @@ would edit string contents, not formatting.
   both times.
 
 ### Commits
-- `56639a1` — Lint: eliminate bare excepts + dead code; document intentional ignores
-- `31f921b` — Lint: whitespace + import ordering (ruff W291/W293/I001)
+- `eba3d09` — Lint: eliminate bare excepts + dead code; document intentional ignores
+- `65cc2e0` — Lint: whitespace + import ordering (ruff W291/W293/I001)
 - (this entry) — Docs: Session 43 log; Code_Review_Findings addendum; changelog
 
 ### On the horizon
@@ -2506,7 +2506,7 @@ pass, and blame-ignore tooling.
 Lesson reinforced: count-based summaries ("93 console calls") are not
 findings. Look at the calls.
 
-**Whitespace cleanup (commit `268a45a`):**
+**Whitespace cleanup (commit `7ec5417`):**
 
 Reversed Session 43's deliberate decision to leave the 171 W291/W293
 findings on string-literal-internal whitespace. With the dry-run
@@ -2519,7 +2519,7 @@ insertions / 171 deletions, all whitespace. `ruff check` now reports
 **All checks passed!** with no remaining errors. `pytest`: 320 passed
 in 5m08s, unchanged.
 
-**Formatter pass (commit `27ac235`):**
+**Formatter pass (commit `b847bf5`):**
 
 Ran `ruff format` for the first time on the codebase. 51 of 59 files
 reformatted; 8 already conformant. The changes are stylistic only:
@@ -2540,7 +2540,7 @@ character.
 Final state: `ruff check` clean, `ruff format --check` clean,
 `pytest` 320 passed in 5m10s.
 
-**Blame-ignore tooling (commit `fcd3f71`):**
+**Blame-ignore tooling (commit `4a652c1`):**
 
 Added `.git-blame-ignore-revs` referencing the format commit, so
 the 51-file reformat doesn't obscure `git blame` six months from
@@ -2562,9 +2562,9 @@ one-time `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 ### Commits
 
-- `268a45a` — Lint: strip trailing whitespace in docstrings (ruff W291/W293)
-- `27ac235` — Style: apply ruff format across the Python codebase
-- `fcd3f71` — Tooling: add .git-blame-ignore-revs for the ruff format commit
+- `7ec5417` — Lint: strip trailing whitespace in docstrings (ruff W291/W293)
+- `b847bf5` — Style: apply ruff format across the Python codebase
+- `4a652c1` — Tooling: add .git-blame-ignore-revs for the ruff format commit
 - (this entry) — Docs: Session 44 log; changelog
 
 ### On the horizon
@@ -2658,9 +2658,9 @@ format clean.
 
 ### Commits
 
-- `88f230e` — docs: revise Gmail permanent-delete implementation plan
-- `1c918d4` — feat(imap): harden move_email with IMAP MOVE, COPYUID, scoped expunge
-- `e0d0ee0` — feat(imap): provider-aware permanent delete for Gmail
+- `9dc8221` — docs: revise Gmail permanent-delete implementation plan
+- `d4f508e` — feat(imap): harden move_email with IMAP MOVE, COPYUID, scoped expunge
+- `9a1a0e5` — feat(imap): provider-aware permanent delete for Gmail
 - (this entry) — Docs: Session 45 log; changelog; navigation map
 
 ### On the horizon
@@ -2754,10 +2754,10 @@ on server", and the re-select caller contract.
 
 ### Commits
 
-- `32102ae` — docs: document key-management threat model; flag v1 crypto in audit
-- `103d62f` — docs: update project plan to v2 crypto (Argon2id/HKDF/AES-256-GCM)
+- `90fb5ae` — docs: document key-management threat model; flag v1 crypto in audit
+- `e29c75e` — docs: update project plan to v2 crypto (Argon2id/HKDF/AES-256-GCM)
 - `2b73d81` (website repo) — accuracy fixes from pre-launch review
-- `c0f01b8` — fix(imap): wire Gmail-aware delete into live commit path; scope expunge; consume COPYUID
+- `782b3e5` — fix(imap): wire Gmail-aware delete into live commit path; scope expunge; consume COPYUID
 - (this entry) — docs: Session 46 log; changelog
 
 ### On the horizon
@@ -2832,7 +2832,7 @@ throughout, as designed.
 
 ### Commits
 
-- `e3bc914` — Add logging to post-commit server action failure paths
+- `8a228b5` — Add logging to post-commit server action failure paths
 - (this entry) — docs: Session 47 log; changelog
 
 ### On the horizon
@@ -2883,8 +2883,8 @@ Full suite: 345 passed.
 
 ### Commits
 
-- `c363fba` — Remove dead refresh_hash_baseline() and its stale callers
-- `f8a5f75` — Mark Backup_State_Cleanup as implemented (kept the
+- `826b37b` — Remove dead refresh_hash_baseline() and its stale callers
+- `c8426c2` — Mark Backup_State_Cleanup as implemented (kept the
   planning note on file with an IMPLEMENTED banner rather than deleting it)
 
 
@@ -2956,7 +2956,7 @@ always-on buttons is closed.
 
 ### Commits
 
-- `d35438a` — Hide viewer action buttons until the email finishes loading
+- `ae145b9` — Hide viewer action buttons until the email finishes loading
 - (this entry) — docs: Session 48 backfill + Session 49 log; changelog;
   navigation map
 
@@ -2986,7 +2986,7 @@ state (format / sort / include-subfolders / etc.) for the session. The
 per-property writes elsewhere (`_exportPrefs.format = …`) are legal on a
 const object, so only the wholesale reassignment threw — killing every
 export before the POST to `/api/export/start`. Introduced by an earlier
-frontend-cleanup "prefer const" pass (commit `5e798d6`, "export-modal.js
+frontend-cleanup "prefer const" pass (commit `61d3bd1`, "export-modal.js
 converted"); only surfaced now because export isn't an everyday action.
 
 Fix: `const _exportPrefs` → `let _exportPrefs`. The reassigned object
@@ -3014,7 +3014,7 @@ instance of this family in the frontend. ESLint was run one-off via npx
 
 ### Commits
 
-- `8b4ae15` — Fix export: _exportPrefs must be 'let', not 'const'
+- `8a94629` — Fix export: _exportPrefs must be 'let', not 'const'
 - (this entry) — docs: Session 50 log + changelog
 
 ### Also this period (June 26–27 — diagnostic only, no code changes)
@@ -3068,19 +3068,19 @@ folder" rule; the folder-move picker keeps using `filter` for its harder
 self/descendant exclusion.
 
 
-**move-email-modal.js** (commit `a7eb5f5`). Dropped its custom
+**move-email-modal.js** (commit `ccbd62a`). Dropped its custom
 `renderFolder()`, the delegated selectFolder handler, and the now-unused
 escapeHtml/bindActions imports. Now calls renderFolderTree with
 `isSelectable: f => f.id != currentFolderId` and a `(current)` tag via
 renderActions. Matches the commit modal exactly.
 
-**vault.js restore picker** (commit `93d9ce8`). Replaced its flat
+**vault.js restore picker** (commit `e9eea21`). Replaced its flat
 renderer + delegated selectDest with an "Archive Root" option above a
 renderFolderTree tree, mirroring the folder-move picker. Vault folders
 (retention_date) are excluded by the default filter, so the folder being
 restored can't appear as its own destination.
 
-**Dead code (commit `93d9ce8`).** Removed `staging.handleFolderSelect`:
+**Dead code (commit `e9eea21`).** Removed `staging.handleFolderSelect`:
 it was bound to `#folderSelectList` clicks, but that container is filled
 by renderFolderTree (`.folder-tree-row` rows) while the handler only
 matched the old `.folder-select-item` rows — so it could never fire.
@@ -3094,8 +3094,8 @@ doesn't exercise these paths.
 
 ### Commits
 
-- `a7eb5f5` — Move-email picker: use the shared renderFolderTree
-- `93d9ce8` — Vault restore picker: use renderFolderTree; drop dead
+- `ccbd62a` — Move-email picker: use the shared renderFolderTree
+- `e9eea21` — Vault restore picker: use renderFolderTree; drop dead
   handleFolderSelect
 - (this entry) — docs: Session 51 log; changelog; navigation map counts
 
@@ -3112,7 +3112,7 @@ Unchanged: dogfooding → `git tag v1.0.0` + website go-live →
 ### Doc verification + move-email partial-failure fix
 
 Session opened as a docs audit: verify Opus 4.8's Session 51
-documentation (commit `bf4c8eb`) against actual source. All checks
+documentation (commit `a26ad7a`) against actual source. All checks
 passed — every Navigation_Map line count (six touched files plus JS/CSS
 section totals and the 38,721 table total) matched `wc -l` exactly, and
 every code claim (isSelectable semantics, chevron-expand on disabled
@@ -3135,7 +3135,7 @@ principle:
    from the current view; the failures silently reappeared in the old
    folder on next reload. The UI lied until refresh.
 
-**Fix (commit `430f48b`).** Each move is tried individually inside its
+**Fix (commit `e2a0d13`).** Each move is tried individually inside its
 own try/catch; successes collect into a `movedIds` Set and only those
 are filtered from `state.emails`. Failures log action, email ID, target
 folder ID, HTTP status, and response text (or thrown error). If any
@@ -3158,7 +3158,7 @@ stays ~38,700).
 
 ### Commits
 
-- `430f48b` — Fix move-email partial-failure handling: only drop moved
+- `e2a0d13` — Fix move-email partial-failure handling: only drop moved
   emails from view
 - (this entry) — docs: Session 52 log; changelog; navigation map counts
 
@@ -3189,7 +3189,7 @@ latency (plus its slow EXPUNGE) dominates. The MOVE itself is atomic
 (RFC 6851), so that part is fine. Conclusion: most of the 60–90s is Gmail
 being Gmail on a real permanent delete, not a MailRepo bug.
 
-### Fix: cache list_folders() per connection (commit `c1f3178`)
+### Fix: cache list_folders() per connection (commit `2d4fc33`)
 
 One genuine inefficiency: `get_special_folder()` resolved trash/spam by
 running a full IMAP LIST and scanning names, and `list_folders()` hit the
@@ -3218,7 +3218,7 @@ full suite 345 passed (3:39).
 
 ### Commits
 
-- `c1f3178` — imap: cache list_folders() per connection to cut redundant
+- `2d4fc33` — imap: cache list_folders() per connection to cut redundant
   Gmail LISTs
 - (this entry) — docs: Session 53 log; changelog; navigation map counts
 
@@ -3232,7 +3232,7 @@ Unchanged: dogfooding → `git tag v1.0.0` + website go-live →
 
 ## Session 54 — July 2, 2026 (MacBook)
 
-### Batch Gmail permanent-deletes (commit `f51eac4`)
+### Batch Gmail permanent-deletes (commit `e1beae4`)
 
 Follow-up to Session 53's Gmail-delete diagnosis. The per-message delete
 path runs ~7 IMAP commands per message (re-SELECT source → resolve trash →
@@ -3272,7 +3272,7 @@ thing the mocked tests couldn't prove, now confirmed end-to-end.
 
 ### Commits
 
-- `f51eac4` — imap: batch Gmail permanent-deletes into one MOVE + one
+- `e1beae4` — imap: batch Gmail permanent-deletes into one MOVE + one
   EXPUNGE
 - (this entry) — docs: Session 54 log; changelog; navigation map counts
 
@@ -3386,10 +3386,10 @@ Unchanged: dogfooding → `git tag v1.0.0` + website go-live → `.deb`/`.dmg`.
 
 Rick asked for a second-opinion review of the recent commits, made in
 sessions with another Claude instance. Scope: the three July 2–3 code
-commits (`c1f3178` LIST cache, `f51eac4` batched Gmail delete,
+commits (`2d4fc33` LIST cache, `e1beae4` batched Gmail delete,
 `9665477` stage-thread hybrid-view fix) plus the earlier unreviewed
-frontend work (`430f48b` move-email partial failures, `a7eb5f5` /
-`93d9ce8` folder-picker standardization, `8b4ae15` export const→let).
+frontend work (`e2a0d13` move-email partial failures, `ccbd62a` /
+`e9eea21` folder-picker standardization, `8a94629` export const→let).
 
 ### Findings
 
@@ -3412,7 +3412,7 @@ frontend work (`430f48b` move-email partial failures, `a7eb5f5` /
   `no-const-assign`.
 
 **Bug found and fixed — post-commit failure double-counting**
-(commits `72bc4dc`, `ffe52db`):
+(commits `ad2dd2f`, `45d2a80`):
 
 The batched delete's post-batch re-select of the source folder
 (needed: `apply_email_action` only re-selects on its Gmail-delete
@@ -3424,11 +3424,11 @@ the batch and the re-select would hit the folder handler's
 — summaries like "3 succeeded, 3 failed" for 3 items, with done-marks
 disagreeing with the numbers.
 
-First fix (`72bc4dc`): guard the re-select; on failure count only
+First fix (`ad2dd2f`): guard the re-select; on failure count only
 unhandled items, clear the folder cache for deletes that landed,
 continue to the next folder.
 
-Second fix (`ffe52db`): the account-level `except Exception` had the
+Second fix (`45d2a80`): the account-level `except Exception` had the
 same recount bug one level up (a non-IMAPError escaping mid-folder,
 e.g. malformed item_data, added `len(account_items)` over items
 already counted). Replaced the folder-scoped `handled_ids` with an
@@ -3436,7 +3436,7 @@ account-scoped `accounted_ids` set, updated at every point an item is
 definitively counted; both outer handlers now count only unaccounted
 items.
 
-Also from the review's minor findings (`ffe52db`): the UID sort
+Also from the review's minor findings (`45d2a80`): the UID sort
 comment in `delete_emails_via_trash` wrongly claimed the sort was
 needed for COPYUID parallelism (the map zips the server's own
 response sets) — rewritten, with a tuple sort key so a stray
@@ -3457,8 +3457,8 @@ shallow copies so callers can't poison the cache.
 
 ### Commits
 
-- `72bc4dc` — Fix double-count when post-batch folder re-select fails
-- `ffe52db` — Unify post-commit failure accounting; harden two review nits
+- `ad2dd2f` — Fix double-count when post-batch folder re-select fails
+- `45d2a80` — Unify post-commit failure accounting; harden two review nits
 - (this entry) — docs: Session 57 log; changelog; navigation map counts
 
 ### On the horizon
@@ -3539,7 +3539,7 @@ or the chat (written shell-side into the conf).
 
 ### Commits (addendum)
 
-- `6da3f8a` — docs: fix duplicate session number (July 11 is Session 58)
+- `a08edb8` — docs: fix duplicate session number (July 11 is Session 58)
 - (this entry) — docs: Known_Issues option 3 implemented; Session 58 addendum
 
 
@@ -3836,7 +3836,7 @@ invariant (selectEmail refuses staged emails; the reverse order had no
 guard). Fixed by calling clearEmail() for any thread message currently
 selected (probing both raw and String() key forms — selection keys are
 dataset strings), which also refreshes the Stage (N) counter.
-node --check + eslint clean. Commit 2fd9bbf.
+node --check + eslint clean. Commit 7280014.
 
 ### Session 63 addendum — waverley361 acquitted; case closed
 
@@ -3870,7 +3870,7 @@ runs) and PRE-ARMED pending flag (touched before every real sync,
 cleared only on success — crash-safe by construction, replaces
 touch-on-failure which could not survive a process-group kill).
 
-MailRepo (cec22a6): run_shell_command now owns the process group
+MailRepo (c64cf6d): run_shell_command now owns the process group
 (start_new_session) and on timeout kills it wholesale, returning a
 truthful message + stdout; auth.py logout path routes through it (was a
 third inline subprocess.run). This is the fix for the morning finding:
@@ -3900,7 +3900,7 @@ lawyers and therapists this is the one failure that must never be
 quiet, and it is precisely what a packaged build without the native
 extension bundled would produce.
 
-The fallback dated to the original SQLCipher migration (9f136c6) —
+The fallback dated to the original SQLCipher migration (3f54587) —
 migration-era scaffolding nothing had depended on since.
 
 Added SQLCipherUnavailableError + require_sqlcipher(), called in
@@ -3914,7 +3914,7 @@ launch on stderr with exit 1, before the pending-restore path.
 
 Four tests, incl. one asserting no file appears on disk when the guard
 fires and one reading the live archive's bytes for a plaintext SQLite
-header. Full suite 357 green (353 + 4). ruff clean. Commit 38127a6.
+header. Full suite 357 green (353 + 4). ruff clean. Commit 46258d2.
 
 core/sync_cache.py deliberately uses plain sqlite3 for transient IMAP
 folder state outside the encrypted DB — intentionally untouched.
@@ -4132,7 +4132,7 @@ find "the startup hook was never wired" by running a restore and
 watching nothing happen.
 
 But that verification was stale in a way that mattered. The v2 crypto
-landed June 4 (`e59ca2b`, Argon2id + AES-256-GCM), and `9337954` then
+landed June 4 (`f7d2fc6`, Argon2id + AES-256-GCM), and `9337954` then
 stripped Fernet/PBKDF2 out entirely. February restored a **v1** archive.
 Nothing had ever restored a v2 one. Also landed since: external backup
 state file, atomic state/manifest writes, per-backup stored locations.
@@ -4229,7 +4229,7 @@ zero-byte backup files; marker lifecycle including a simulated crash
 inside the rekey window; corrupt-marker handling.
 
 ### Commits
-- `347c44e` — Password-change gate: verify the backup on disk, not just the manifest
+- `0e69791` — Password-change gate: verify the backup on disk, not just the manifest
 - docs commit (this entry, CHANGELOG, Navigation_Map)
 
 ### Still open
@@ -4245,7 +4245,7 @@ inside the rekey window; corrupt-marker handling.
 
 ## Session 68 — August 9, 2026 (MacBook)
 
-### Automated restore coverage (commit `feea063`)
+### Automated restore coverage (commit `d4106e4`)
 
 Restore had zero automated coverage. It had been exercised by hand
 exactly twice — Session 34 (Feb 2026, v1 crypto) and the Session 67
@@ -4279,7 +4279,7 @@ was compromised. Migration therefore generates a random master and
 re-encrypts once, at the cost of one password change. Rick's call, taken
 explicitly.
 
-**`79d6270` — v3 envelope primitives.** Master becomes 32 random bytes
+**`33ec538` — v3 envelope primitives.** Master becomes 32 random bytes
 wrapped twice: Argon2id(password) and HKDF(recovery key). Everything
 below the master is unchanged; archive ciphertext stays v2 format, only
 the key file changes. MRC3 is fixed 190 bytes: magic(4) salt_pw(32)
@@ -4294,7 +4294,7 @@ nothing against a uniformly random 160-bit secret, and recovery unlock is
 instant. Full HKDF with per-archive salt rather than expand-only, because
 printed keys get reused.
 
-**`8e5f34d` — unlock wiring.** `unlock()` handles both formats, both
+**`eddeed3` — unlock wiring.** `unlock()` handles both formats, both
 funnelling through `_adopt_master()` so they cannot drift. Added
 `unlock_with_recovery_key()` (refuses on v2 with a specific reason),
 `initialize_v3()`, `salt_file_version()` / `is_v3()` /
@@ -4302,7 +4302,7 @@ funnelling through `_adopt_master()` so they cannot drift. Added
 recovery key yield byte-identical file and DB keys — divergence would be
 a silent split-brain.
 
-**`917f08b` — the migration.** Reuses password_change's rekey helpers
+**`6be0f96` — the migration.** Reuses password_change's rekey helpers
 rather than growing a parallel implementation; the interruption marker
 gained a `phase` argument so both operations share one mechanism.
 
@@ -4322,7 +4322,7 @@ Ordering: key file written LAST, after the DB rekey. Until that write
 lands the archive is still described by the v2 key file, so a crash
 leaves a re-runnable migration rather than an unopenable archive.
 
-**`ec06131` — password change as rewrap, plus rotation.**
+**`7e1e91f` — password change as rewrap, plus rotation.**
 `change_master_password` branches on version. v3 replaces the password
 wrapper and stops. The non-resumable window disappears for password
 changes, and the backup gate is deliberately NOT applied there: the
@@ -4349,11 +4349,11 @@ reported the file missing. Only Desktop Commander reaches the real
 filesystem.
 
 ### Commits
-- `feea063` — Automated restore coverage
-- `79d6270` — v3 envelope encryption primitives
-- `8e5f34d` — Wire v3 into unlock; add initialize_v3
-- `917f08b` — v2 → v3 crypto migration
-- `ec06131` — v3 password change as rewrap; recovery key rotation
+- `d4106e4` — Automated restore coverage
+- `33ec538` — v3 envelope encryption primitives
+- `eddeed3` — Wire v3 into unlock; add initialize_v3
+- `6be0f96` — v2 → v3 crypto migration
+- `7e1e91f` — v3 password change as rewrap; recovery key rotation
 - docs commit (this entry, CHANGELOG, Navigation_Map)
 
 ### Still open
@@ -4385,7 +4385,7 @@ Also learned: the live archive's newest backup was 25.6h old, past the
 24h gate. The gate refused, correctly. That shaped the upgrade UI —
 it takes a fresh backup itself rather than refusing.
 
-**`8617eaa` — recovery key UI.** Setup now uses v3 and shows the key.
+**`3e24baf` — recovery key UI.** Setup now uses v3 and shows the key.
 The key is rendered directly into the setup POST response, never put in
 the session: Flask sessions are SIGNED, not encrypted, so anything there
 is readable in the browser cookie jar. Screens: one-time key display
@@ -4399,7 +4399,7 @@ A test caught a wiring bug: the new routes were not in the
 `before_request` public-endpoint allowlist, so `/auth/login/recovery`
 redirected to login — unreachable for exactly the person locked out.
 
-**`9fb9a0d` — upgrade flow, rotation, CSRF fix.** `/auth/upgrade`,
+**`1f1329c` — upgrade flow, rotation, CSRF fix.** `/auth/upgrade`,
 reached automatically when a v2 archive logs in. Rotation lives in
 Settings, gated on the current password so an unlocked session alone
 cannot mint a durable second credential.
@@ -4413,7 +4413,7 @@ redundant `getCsrfToken()` calls removed.
 
 The truth: a global `window.fetch` interceptor in `base.html` (line 126)
 injects the header on every state-changing request, reading it from the
-meta tag. It has been there since `461bf6b` (Feb 3), whose commit message
+meta tag. It has been there since `40fb9b3` (Feb 3), whose commit message
 says so outright — "Global fetch interceptor auto-injects X-CSRF-Token
 header — zero changes to existing fetch calls (47 call sites)." Call
 sites correctly do not set it themselves. That is the design.
@@ -4459,13 +4459,13 @@ report, the post-login upgrade redirect, and the automatic backup on
 upgrade each failed exactly one test, and only its own.
 
 ### Commits (Session 68 — six code, two docs)
-- `feea063` — Automated restore coverage
-- `79d6270` — v3 envelope encryption primitives
-- `8e5f34d` — Wire v3 into unlock; add initialize_v3
-- `917f08b` — v2 → v3 crypto migration
-- `ec06131` — v3 password change as rewrap; recovery key rotation
-- `8617eaa` — Recovery key UI: setup, recovery login, post-recovery reset
-- `9fb9a0d` — Upgrade flow, rotation in Settings (commit message claims a
+- `d4106e4` — Automated restore coverage
+- `33ec538` — v3 envelope encryption primitives
+- `eddeed3` — Wire v3 into unlock; add initialize_v3
+- `6be0f96` — v2 → v3 crypto migration
+- `7e1e91f` — v3 password change as rewrap; recovery key rotation
+- `3e24baf` — Recovery key UI: setup, recovery login, post-recovery reset
+- `1f1329c` — Upgrade flow, rotation in Settings (commit message claims a
   CSRF fix; that claim is wrong — see the correction above)
 - `2318644` + this entry — docs
 
@@ -4490,7 +4490,7 @@ Three bugs, all found within minutes of actually clicking through, none
 visible to a green suite. Recorded together because the pattern matters
 more than any one of them.
 
-**1. The upgrade refused its own backup (`664c73e`).** The page promises
+**1. The upgrade refused its own backup (`457afee`).** The page promises
 "a fresh backup will be taken", then called `create_backup()`, which
 auto-decides full vs incremental. With a recent full on disk it picked
 incremental, and `create_incremental_backup()` returns None when nothing
@@ -4503,7 +4503,7 @@ password field, so it read as "it keeps rejecting my master password."
 The password was never wrong. The generic failure path now leads with
 "your archive has not been changed and your password is unaffected."
 
-**2. Both recovery-key buttons showed at once (`664c73e`).** "Add a
+**2. Both recovery-key buttons showed at once (`457afee`).** "Add a
 Recovery Key" and "Generate New Recovery Key" are mutually exclusive and
 the JS sets `hidden` on whichever does not apply — but the browser's
 `[hidden] { display: none }` is a UA rule and loses to `.btn`'s
@@ -4512,7 +4512,7 @@ Never specific to this screen: any `.btn` in the app using the attribute
 was affected.
 
 **3. Post-migration Continue landed on "Create New Archive"
-(`a85adf8`).** The most alarming-looking and the most trivial.
+(`46e81c9`).** The most alarming-looking and the most trivial.
 `recovery_key_confirmed()` always redirected to `main.create_archive` —
 right after first-run setup, wrong after a migration. Looked exactly
 like the upgrade had wiped everything. It had not: 1,754 files, MRC3 at
@@ -4547,9 +4547,9 @@ feature works. It is evidence the logic is not obviously wrong. Rick has
 to open it.
 
 ### Commits
-- `92c1282` — Correct the record: the CSRF bug I reported does not exist
-- `664c73e` — Fix upgrade refusing its own backup; fix `[hidden]` on buttons
-- `a85adf8` — Fix post-migration Continue landing on Create New Archive
+- `d39da30` — Correct the record: the CSRF bug I reported does not exist
+- `457afee` — Fix upgrade refusing its own backup; fix `[hidden]` on buttons
+- `46e81c9` — Fix post-migration Continue landing on Create New Archive
 
 ### Still open
 
@@ -4592,7 +4592,7 @@ and your current password will not open it — with nothing on screen to
 say so. Restore a pre-migration backup and your recovery key stops
 working, because the wrapper it lives in did not exist yet.
 
-**`232a0ed`** — every restore point is now annotated. No passwords and no
+**`1a51aa7`** — every restore point is now annotated. No passwords and no
 crypto operations needed: each rewrap touches exactly one half of the
 MRC3 key file and leaves the other byte-identical, so comparing SHA-256
 prefixes of the two halves against the live key file says precisely which
@@ -4638,7 +4638,7 @@ months would have had it silently apply only on days they happened to
 click the button. Fixed.
 
 ### Commits
-- `232a0ed` — Show which credentials each restore point needs
+- `1a51aa7` — Show which credentials each restore point needs
 - (this entry) — retention on the automatic path, Security_Audit
   revocation section, docs
 
@@ -4779,7 +4779,7 @@ bare hostname `apollo` does not resolve from the MacBook; no `~/.ssh/config`
 entry exists, unlike `sentinel`). Both repos present:
 `~/Applications/mailrepo` and `~/Applications/edgecase`.
 
-Apollo's MailRepo was at `e11e721`, one pull behind. `git pull` first,
+Apollo's MailRepo was at `79fb82c`, one pull behind. `git pull` first,
 and keep session numbering from colliding with entries written on the
 MacBook.
 
@@ -5115,12 +5115,12 @@ while edits were being made in parallel, so it tested a mix of both.
 Killed and re-run clean. Start the suite or edit, not both.
 
 ### Commits
-- `b1206f7` — restore path: delete-then-recreate, mid-chain gaps, filename collisions, safety backups
-- `97fc29f` — regression tests for the above
-- `ab093ee` — retention safety, orphaned migration state, CSRF on archive creation
+- `6d910f5` — restore path: delete-then-recreate, mid-chain gaps, filename collisions, safety backups
+- `ceb104d` — regression tests for the above
+- `97bd896` — retention safety, orphaned migration state, CSRF on archive creation
 - `2525579` — findings 8, 11, 13–15, 17–20, 22
-- `eab8524` — suggestion 12, nits 21 and 23, Security_Audit body
-- `84727e6` — widen the recovery-key fields
+- `197bcf6` — suggestion 12, nits 21 and 23, Security_Audit body
+- `d2119ef` — widen the recovery-key fields
 - (this entry) — docs
 
 ### Still open
@@ -5166,7 +5166,7 @@ would 500.
 
 ### Two layout passes, both prompted by Rick
 
-**`a001dd3`** — the field rendered wider than the entire preset grid
+**`6ac0b48`** — the field rendered wider than the entire preset grid
 above it, for a box holding two digits. Cause was specificity, not the
 `width` being wrong: `shared.css` sets
 `.form-group input[type="number"] { width: 100% }`, a two-class selector
@@ -5179,7 +5179,7 @@ has broad `.form-group` rules that override module CSS unless matched in
 shape. Both were invisible from reading the JS, and both were found by
 Rick looking at the screen.
 
-**`957768d`** — with the size fixed it still read as bolted on: an
+**`177e2cb`** — with the size fixed it still read as bolted on: an
 "or __ years" line floating below a wrapped preset grid. Now a sixth chip
 inside the grid itself, same height and radius as the buttons, dashed
 border to signal "fill this in" against the five fixed options, solid on
@@ -5196,9 +5196,9 @@ not re-run — the change is confined to one endpoint plus CSS/JS, and the
 endpoint's tests pass.
 
 ### Commits
-- `de36e7d` — allow an arbitrary number of years
-- `a001dd3` — size the custom field correctly
-- `957768d` — fold it into the preset row
+- `e557b0b` — allow an arbitrary number of years
+- `6ac0b48` — size the custom field correctly
+- `177e2cb` — fold it into the preset row
 - (this entry) — docs
 
 ### Still open
@@ -5306,7 +5306,7 @@ Session 75's 4, which had not had a full-suite run until now).
 No frontend changes, so ESLint was not re-run.
 
 ### Commits
-- `4b9f8e7` — verify the wrapper opens before writing the key file
+- `2252d98` — verify the wrapper opens before writing the key file
 - (this entry) — docs
 
 ### Still open
@@ -6063,10 +6063,10 @@ touched JS files.
 
 Navigation_Map line counts refreshed for the four touched files;
 `settings.js` and `index.html` had also drifted from an earlier,
-unlogged copy pass (commit `940e9ab`) that predates this session and
+unlogged copy pass (commit `9d13b3a`) that predates this session and
 wasn't followed by a map update.
 
-Code commit: `3cce3f7`.
+Code commit: `3187e49`.
 
 ## Session 87 — August 29, 2026 (MacBook)
 
@@ -6111,7 +6111,7 @@ Commander's write_file corrupted the .svg on first write (binary
 garbage on disk); shell heredoc used instead, worth remembering for
 future SVG work.
 
-Code commit: `609b3c5`.
+Code commit: `9548c05`.
 
 ---
 
@@ -6178,7 +6178,7 @@ against the built .app.
 
 Tests: 659 passing (+14). Ruff clean. No JS changes, so no ESLint run.
 
-Code commit: `15021a6`.
+Code commit: `991baa7`.
 
 ### Second half: the native-library pass, done
 
@@ -6212,7 +6212,7 @@ Verified on a fresh build (py2app → bundle_dylibs → launch): setup page
 served, PDF written, `readpst -V` answered, and `DYLD_PRINT_LIBRARIES`
 showed zero `/opt/homebrew` paths. 157 MB.
 
-Tests: 659 passing. Code commit: `1beee81`.
+Tests: 659 passing. Code commit: `baa9361`.
 
 ### Third stretch: the bridge, and what the new shell shook loose
 
@@ -6263,7 +6263,7 @@ docked; the 680px minimum window height is the only guard); the
 recovery-key screen's "anyone with this key can open your archive"
 could say "reset your password and open" — Rick's call.
 
-Tests: 664 passing (+5). ESLint: 0 errors. Code commit: `a5002d8`.
+Tests: 664 passing (+5). ESLint: 0 errors. Code commit: `2c55c2f`.
 
 ### Fourth stretch (after archive-path verification): toggle, buttons, Daybook's lessons
 
@@ -6308,7 +6308,7 @@ sessions is by design and stays — the archive is the durable thing.
 Print opening a PDF in Preview rather than a print dialog also stays:
 preview-before-print suits the audience.
 
-Tests: 664 passing. ESLint: 0 errors. Code commit: `33bf3d3`.
+Tests: 664 passing. ESLint: 0 errors. Code commit: `135c0d2`.
 
 ### Fifth stretch: the DMG itself
 
@@ -6334,7 +6334,7 @@ approved on screen. Remaining for the .dmg: Developer ID signing →
 notarization → staple → rebuild DMG from the signed app (needs Rick
 for keychain prompts), then a clean-account acceptance run.
 
-Code commit: `95034fb`.
+Code commit: `6b2837b`.
 
 ### Sixth stretch: signed, notarized, stapled
 
@@ -6442,7 +6442,7 @@ Session" makes it observable). Resumes tomorrow. After that: tag
 reconciliation, GitHub Release with both artifacts + SHA-256s, website,
 repo public, staggered announcements.
 
-Code commit: `de7a8c0`.
+Code commit: `1ab7472`.
 
 ---
 
@@ -6493,7 +6493,7 @@ Consequence accepted: the notarized .dmg predates both fixes and gets
 rebuilt on the MacBook — round four, and the round that makes both
 artifacts build from the same commit.
 
-Code commits: `76b42f5` (dedup + skip), `af8dda6` (SSE parser).
+Code commits: `e58817b` (dedup + skip), `0fb8567` (SSE parser).
 
 ### Session 89, evening: search hardened, artifacts final, launch staged
 
@@ -7009,9 +7009,9 @@ the one-time result.
 
 Feature morning, all on `main`, nothing released: Rick dogfoods for a
 few weeks before 1.1 (the EdgeCase lesson). Six code commits
-(`664e0de` … `748e6bf`), then this docs commit.
+(`4f95703` … `11806e4`), then this docs commit.
 
-### Click-to-zoom image lightbox (`664e0de`, `6ad3db4`, `1948703`)
+### Click-to-zoom image lightbox (`4f95703`, `5dd5df9`, `1948703`)
 
 Rick's request: a client attaches an inline photo, it renders small,
 and the only way to see it larger was to run from source and open it
@@ -7042,7 +7042,7 @@ Known consequence: right-click on a zoomable image hits the overlay,
 so the native "Copy Image" is gone; the lightbox's download button
 covers it. Passing right-clicks through is a one-liner if wanted.
 
-### mbox export (`cc7be8c`)
+### mbox export (`b303afb`)
 
 Apple Mail was refusing Rick's drag-and-drop of `.eml` files. Fourth
 export format: one mboxrd file, messages in date order, separator built
@@ -7062,7 +7062,7 @@ Website docs were pushed live and then reverted (`37e3edc` in
 option. Re-apply with the release — noted in the backlog checklist.
 Lesson for Claude: the site tracks the *published* build, not `main`.
 
-### Rotation done page (`50997da`)
+### Rotation done page (`7aa4161`)
 
 `/auth/rotate-master-key/done/<id>` popped the recovery key on first
 read; a refresh mid-copy destroyed it. Now `_peek_rotation_result`
@@ -7072,7 +7072,7 @@ keep 5 minutes. The "rotated" flash moved to the acknowledgement
 redirect so it does not repeat per refresh. Test updated: refresh shows
 the key again; acknowledge; then gone.
 
-### Toasts (`748e6bf`)
+### Toasts (`11806e4`)
 
 `toast.js` (`showToast(message, type)`), bottom centre, auto-dismiss
 4/4/5/7 s by type, hover pauses, click closes, stack of three,
@@ -7190,7 +7190,7 @@ while the new + collision + logout tests looped 40x, 0 failures.
 
 ### Commits
 
-- 1e87fda -- Backups: chain_id from filename, atomic name claim, serialized writes, single logout
+- 5f92d0b -- Backups: chain_id from filename, atomic name claim, serialized writes, single logout
 - (this entry) -- docs: Session 96
 
 ### Session 96 addendum -- logout CSRF "gap" withdrawn
@@ -7206,7 +7206,7 @@ verified). 815 -> 816.
 
 ### Commits
 
-- 9443e03 -- Test: sessionless /auth/logout never reaches the handler
+- c27614e -- Test: sessionless /auth/logout never reaches the handler
 - (this entry) -- docs: Session 96 addendum
 
 ## Session 97 — October 13, 2026 (MacBook)
@@ -7271,7 +7271,7 @@ re-run this session.
 
 ### Commits
 
-- 7f017be -- IMAP: hold one connection per account, batch header fetch, incremental refresh, evict-not-wipe after commit, cache-first folder view
+- 89b022f -- IMAP: hold one connection per account, batch header fetch, incremental refresh, evict-not-wipe after commit, cache-first folder view
 - (this entry) -- docs: Session 97
 
 ## Session 98 — October 16, 2026 (MacBook)
@@ -7292,7 +7292,7 @@ IDLE is the next item.
 
 ### Commits
 
-- ecc2945 -- Folder cache: 10 s TTL, not 120 s
+- 93dbd16 -- Folder cache: 10 s TTL, not 120 s
 - (this entry) -- docs: Session 98
 
 
@@ -7384,7 +7384,7 @@ needs a numeric version) -- set both to 1.1.0 at release, along with the
 
 ### Commits
 
-- `b614767` -- Mark main as 1.1.0-dev
+- `bbcca6e` -- Mark main as 1.1.0-dev
 - (this entry) -- docs: Session 102; CHANGELOG
 
 ---
@@ -7397,7 +7397,7 @@ Rick asked for a comprehensive code review and passed on an item from
 the Hermanubis review: "make password change and key rotation check
 that the re-encryption worked."
 
-**Review.** `main` at `126c498`, 20 findings, 15 reproduced with failing
+**Review.** `main` at `2bdad16`, 20 findings, 15 reproduced with failing
 tests and 5 traced through the code. Full write-up in the Claude project
 as `claude/Code_Review_2026-11.md` (scope, what was and was not read,
 streamlining list, suggested order). Not yet reviewed: `pdf_export.py`,
@@ -7410,7 +7410,7 @@ sandbox clone (Linux, `sqlcipher3-binary`), pushed to the branch
 natively before each fast-forward of `main`. The MacBook working copy
 was left on `main` each time.
 
-**Batch 1 (`47487d4`): findings 1, 3, 8.**
+**Batch 1 (`dec1e66`): findings 1, 3, 8.**
 - `utils/backup.py`: `_database_snapshot()`. Under `Database._lock`:
   commit, `wal_checkpoint(TRUNCATE)`, copy the database to
   `data/.backup_snapshot.db`; then `quick_check` the copy and zip it
@@ -7427,7 +7427,7 @@ was left on `main` each time.
 - `streaming.py`: `remove_stale_cache_entries` no longer returns early
   on an empty server list; deletes chunked at 500.
 
-**Batch 2 (`6262a34`): the Hermanubis item, with findings 5, 12, 13.**
+**Batch 2 (`c6b6422`): the Hermanubis item, with findings 5, 12, 13.**
 - `core/password_change.py`: shared engine `reencrypt_archive()` (walk,
   credentials, then `verify_reencryption()`), and `rekey_database()`
   (PRAGMA rekey, then a second connection must open with the new key).
@@ -7449,7 +7449,7 @@ was left on `main` each time.
   `_assert_password_wrapper_opens` stands; the read-back is a byte
   comparison.
 
-**Batch 3 (`1ac0d5b`): findings 2, 4, 6.**
+**Batch 3 (`56c22c5`): findings 2, 4, 6.**
 - `commit.py`: `_check_duplicate(folder_id, message_id, raw_email)`
   compares content (CRLF/LF-insensitive) against the archived copy; an
   unreadable archived copy is not trusted as a duplicate.
@@ -7477,9 +7477,9 @@ overview table was not re-run.
 
 ### Commits
 
-- `47487d4` -- Backups snapshot the database under the lock; commit before folder post-action; emptied IMAP folder clears its cache
-- `6262a34` -- Password change and key rotation check that the re-encryption worked
-- `1ac0d5b` -- A message leaves the server only once that exact message is archived; permanent deletion removes the files
+- `dec1e66` -- Backups snapshot the database under the lock; commit before folder post-action; emptied IMAP folder clears its cache
+- `c6b6422` -- Password change and key rotation check that the re-encryption worked
+- `56c22c5` -- A message leaves the server only once that exact message is archived; permanent deletion removes the files
 - (this entry) -- docs: Session 103; CHANGELOG; Navigation Map
 
 ### Session 103, continued: batches 4 to 6
@@ -7489,7 +7489,7 @@ on the server, for viewing as well as archiving (his call was "whatever
 you recommend"; the app does not display that state, so it should not
 alter it).
 
-**Batch 4 (`88e3e04`): findings 7, 9, 14, 15, 16, 19.**
+**Batch 4 (`d79b44f`): findings 7, 9, 14, 15, 16, 19.**
 - `core/message_view.py` (new): `parse_message`, `view_fields`,
   `attachment_at`, `linkify_html`. `IMAP.fetch_full`, the archive
   viewer, the import preview and the three attachment-download routes
@@ -7509,7 +7509,7 @@ alter it).
 - `imports.download_import_attachment` now calls
   `_locate_import_raw_email` (it had its own copy of the lookup).
 
-**Batch 5 (`a8c1375`): findings 10, 11, 17, 18, 20.**
+**Batch 5 (`8653bb5`): findings 10, 11, 17, 18, 20.**
 - `web/idle.py`: `busy(name)`, `stream_while_busy`, `run_busy`,
   `is_busy`. Users: commit stream, export worker, rotation and
   password-change workers, the upgrade route, the reindex thread.
@@ -7530,7 +7530,7 @@ alter it).
   login (setting `search_index_version`, currently "2"). On Rick's
   archive this will run once, in the background, at the next login.
 
-**Batch 6 (`b577dc3`): smaller items.**
+**Batch 6 (`b3fcd66`): smaller items.**
 - `core/imap.py`: `parse_list_response`, `_quote_mailbox`.
 - `core/sync_cache.py`: lock around its connection.
 - limit parsing in `/api/search` and the account listing.
@@ -7558,9 +7558,9 @@ password-change path after 1.1.
 
 ### Commits (continued)
 
-- `88e3e04` -- One message-view parser; linear-time linkify; fetch without marking read; folder listing by set difference; search text
-- `a8c1375` -- Idle lock waits for running work; lock drops the database key; one backup cycle; exports count what they wrote; mbox read as-is
-- `b577dc3` -- Folder listing survives odd server replies; mailbox names are escaped; dead importer removed
+- `d79b44f` -- One message-view parser; linear-time linkify; fetch without marking read; folder listing by set difference; search text
+- `8653bb5` -- Idle lock waits for running work; lock drops the database key; one backup cycle; exports count what they wrote; mbox read as-is
+- `b3fcd66` -- Folder listing survives odd server replies; mailbox names are escaped; dead importer removed
 - (this entry) -- docs: Session 103 continued; CHANGELOG; Navigation Map
 
 ### Session 103, continued: second review pass and batch 7
@@ -7577,7 +7577,7 @@ export result paths, `utils.js` escaping and browser-storage use.
 templates and CSS, `threads.py`, the PDF sanitiser, the PST routes,
 packaging.
 
-Findings, all fixed in `2ec0313`:
+Findings, all fixed in `c0077f7`:
 
 1. **Launch warnings never reached desktop users.** `prepare_app`
    printed the interrupted-key-change explanation, the "key file but no
@@ -7617,7 +7617,7 @@ Sandbox 916 -> 936; MacBook 949. ruff clean, ESLint 65 warnings.
 
 ### Commits (continued)
 
-- `2ec0313` -- Second review pass: restore completion, launch notices on the login screen, reset, PDF export, commit failures stay on screen
+- `c0077f7` -- Second review pass: restore completion, launch notices on the login screen, reset, PDF export, commit failures stay on screen
 - (this entry) -- docs: Session 103 second pass; CHANGELOG; Navigation Map
 
 ### Session 103, continued: the new screens seen running
@@ -7647,7 +7647,7 @@ Not seen running: the missing-database and failed-restore notices
 
 ### Commits (continued)
 
-- `dbe5624` -- Login notice wraps to the page; commit-problems dialog spaced into sections
+- `9f6b2d6` -- Login notice wraps to the page; commit-problems dialog spaced into sections
 - (this entry) -- docs: Session 103, visual check
 
 ### Session 103, continued: JavaScript read-through
@@ -7745,8 +7745,8 @@ nothing. It needs the inline scripts and `onclick` attributes in
 
 ### Commits (continued)
 
-- `8733e73` -- Front end: staged emails keyed by source; dates escaped; confirm labels honoured
-- `ecef5ea` -- Viewer: email HTML can no longer run in the app page; list loads guarded
+- `995c09a` -- Front end: staged emails keyed by source; dates escaped; confirm labels honoured
+- `ca680ef` -- Viewer: email HTML can no longer run in the app page; list loads guarded
 - (this entry) -- docs: Session 103, JavaScript read-through
 
 ### Session 103, continued: third pass (remaining server code, the rest of the JavaScript, templates, page policy)
@@ -7759,7 +7759,7 @@ in `settings.js`, restore and settings in `backups.js`, the start and
 progress of `export-modal.js`, search in `mail.js`, every template's
 scripts, `setup_app.py`, `build_deb.sh`.
 
-**PDF export (`b3a1260`).** A combined PDF is one document, and each
+**PDF export (`99a114d`).** A combined PDF is one document, and each
 email's HTML and CSS were cleaned by regular expressions.
 
 - T1. One email could change the rest of the document. Reproduced with
@@ -7774,7 +7774,7 @@ email's HTML and CSS were cleaned by regular expressions.
   rule confined to that email. Ordinary mail renders pixel-identical
   on the samples compared (newsletter, quoted reply, Outlook).
 
-**PST import (`b3a1260`).**
+**PST import (`99a114d`).**
 
 - T2. The cleanup route compared a resolved path with an unresolved
   temp root. On macOS the temp folder is behind a symlink, so every
@@ -7784,11 +7784,11 @@ email's HTML and CSS were cleaned by regular expressions.
 - T3. Conversion was cut off at five minutes. Thirty now, and the idle
   lock waits.
 - T4. Unmounting a PST import left its staged items staged, to fail at
-  commit (`5047a3e`).
+  commit (`43370bf`).
 - `/api/filesystem/read-file` removed: unused, and it returned any
   file on the machine as text.
 
-**Staging and search (`5047a3e`).**
+**Staging and search (`43370bf`).**
 
 - T5. Whole-folder staging assumed "/" between IMAP folder levels. A
   "."-separated server's tree was flattened into folders named by
@@ -7803,7 +7803,7 @@ email's HTML and CSS were cleaned by regular expressions.
   load finished, over whatever screen was then showing.
 - `showConfirm` honours `okClass`, a third spelling in use.
 
-**Page policy (`6bf90ef`).** Content-Security-Policy on the app's own
+**Page policy (`a0bd2ba`).** Content-Security-Policy on the app's own
 pages: only the app's script files and nonce-carrying template blocks
 run. Enforced in browser mode. Sent report-only in the desktop shell,
 with `'unsafe-eval'`, because pywebview builds its bridge with
@@ -7829,21 +7829,21 @@ the three-second heartbeat renders the whole index page each time;
 
 1,115 passed, 1 skipped in the sandbox. 65 sealing mutations caught
 this pass; one more was equivalent (rmtree already refuses symlinks).
-The commit message of `b3a1260` gives 132 tests for
+The commit message of `99a114d` gives 132 tests for
 `test_pdf_email_html.py`; it is 117.
 
 ### Commits (continued)
 
-- `b3a1260` -- PDF export: one email can no longer change the rest of the document; PST temp cleanup
-- `5047a3e` -- Third pass, front end and search: separators, PST staging, late screens, trashed folders
-- `6bf90ef` -- Content-Security-Policy on the app's own pages
+- `99a114d` -- PDF export: one email can no longer change the rest of the document; PST temp cleanup
+- `43370bf` -- Third pass, front end and search: separators, PST staging, late screens, trashed folders
+- `a0bd2ba` -- Content-Security-Policy on the app's own pages
 - (this entry) -- docs: Session 103, third pass
 
 
 ### Session 103, continued: third pass on the MacBook; page policy enforced in the desktop shell
 
 - Third pass run natively: 1,128 passed. `main` fast-forwarded to
-  `630277f` and pushed.
+  `e80718f` and pushed.
 - The page policy was then run where it had not been: inside the
   pywebview/WebKit shell on the MacBook, enforced, against a throwaway
   demo archive (Rick's archive not touched; MailRepo was not running).
@@ -7991,7 +7991,7 @@ uses is allowed by the page policy (`style-src * 'unsafe-inline'`).
 **Not tested.** MailRepo was not running and Safari could only be
 viewed, not driven. Rick will test. The saved password was stored with
 no username and may need saving again once. If autofill still fails,
-the next suspect is `6bf90ef` (November 12, Content-Security-Policy on
+the next suspect is `a0bd2ba` (November 12, Content-Security-Policy on
 the app's own pages), the last change to the login template before
 this one. The other password-only forms (setup, upgrade, post-recovery
 password, key rotation, the unlock on the main page) were not changed.
@@ -8000,8 +8000,8 @@ No tests added or run: a template-only change.
 
 ### Commits
 
-- `36069de` -- Login form carries a hidden username for password managers
-- `4e4d26d` -- Session 104 docs
+- `093dcef` -- Login form carries a hidden username for password managers
+- `0c0d315` -- Session 104 docs
 
 ### Session 104, continued: confirmed in Safari
 
@@ -8012,7 +8012,7 @@ saved entry had that name. The picker listed two entries for
 127.0.0.1:5050, "Counselling Gmail" and "rick". Rick set the username
 of the master-password entry to `mailrepo` in the Passwords app, and
 Safari then offered it on the login page. The earlier "Not tested" note
-above is superseded; `6bf90ef` is not implicated.
+above is superseded; `a0bd2ba` is not implicated.
 
 Not established: whether the old, username-less form would also have
 worked with a correctly named entry. The fix and the rename were
@@ -8055,7 +8055,7 @@ every clock reset logged.
 
 ### Independent review (Claude Fable), three rounds
 
-Round one, of `96eab2e`: nine findings, F1-F9. Round two, of the fixes:
+Round one, of `6159aa0`: nine findings, F1-F9. Round two, of the fixes:
 five, N1-N5, one of them (N1) a hole made by a fix. Round three: one,
 R1. All fixed; details in the commit messages and CHANGELOG.
 
@@ -8081,13 +8081,13 @@ known holes. Its alerts seem to follow `requirements.txt`, not
 
 ### Commits
 
-- `2708d5b` -- Pre-release review fixes
-- `2e7e3c1` -- Second review: finish what the first round left open
-- `f659ec7` -- Interrupted rotation: keep the notice until the second pass is done
-- `ef54bc0` -- Rotation shows the new recovery key
-- `b23dd0e` -- Release 1.1.0
-- `41089ee` -- Changelog: macOS floor of 1.0.0 and 1.1.0
-- `1b7d028` -- macOS floor is 27.2
-- `3e7a412` -- Mac bundle: follow @rpath references, and prove the build works
+- `0a4b0a1` -- Pre-release review fixes
+- `b687828` -- Second review: finish what the first round left open
+- `1916e1f` -- Interrupted rotation: keep the notice until the second pass is done
+- `0b8a218` -- Rotation shows the new recovery key
+- `47ee5e3` -- Release 1.1.0
+- `42f2f5d` -- Changelog: macOS floor of 1.0.0 and 1.1.0
+- `e97767c` -- macOS floor is 27.2
+- `eb1f4b4` -- Mac bundle: follow @rpath references, and prove the build works
 - `9576190` -- Mac app carries its own font settings (tagged v1.1.0)
 - (this entry) -- Session 105 docs; checksums in the README

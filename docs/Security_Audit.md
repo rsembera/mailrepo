@@ -108,7 +108,7 @@ Comprehensive review of all security-critical code paths: encryption, authentica
 |-------|--------|--------|
 | Rate limiting | ✅ | 5 attempts per 60 seconds per IP |
 | Session timeout | ✅ | Configurable (15/30/60/120 min or never) |
-| CSRF protection | ✅ | Token validated on all POST/PUT/DELETE/PATCH to `/api/` paths. Frontend supplies it via a global `window.fetch` interceptor in `base.html` (commit `461bf6b`), which reads the meta tag and injects the header — so individual call sites correctly do not set it themselves |
+| CSRF protection | ✅ | Token validated on all POST/PUT/DELETE/PATCH to `/api/` paths. Frontend supplies it via a global `window.fetch` interceptor in `base.html` (commit `40fb9b3`), which reads the meta tag and injects the header — so individual call sites correctly do not set it themselves |
 | Session tracking | ✅ | Activity-based with automatic logout |
 | Password policy | ✅ | Minimum 12 characters |
 | Trash cleanup | ✅ | Expired items cleaned on login |
