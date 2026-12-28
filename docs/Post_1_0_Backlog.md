@@ -11,13 +11,13 @@ Organized by category, roughly priority-ordered within each.
 ## Security
 
 ### ~~Verify a recovery key without using it~~ — DONE Session 73
-Implemented in `26815ac` as `POST /auth/api/verify-recovery-key` plus a
+Implemented in `c3883ca` as `POST /auth/api/verify-recovery-key` plus a
 Settings control. Full account in `Session_Log.md` under Session 73.
 
 ---
 
 ### ~~Recovery key should reset the password, not grant a session~~ — DONE Session 72
-Implemented in `4a7a2a2`. Kept here briefly for traceability; the full
+Implemented in `2b02ada`. Kept here briefly for traceability; the full
 account is in `Session_Log.md` under Session 72.
 
 ---
@@ -212,7 +212,7 @@ hypothetical weakness), the migration would follow the same pattern
 that ran on May 29, 2026: per-file version byte, two-phase walk +
 DB rekey, marker-file resumability, halt-loud on corruption. The
 already-deleted v1→v2 migration code is preserved in git history at
-commit `a019cf5` (immediately before the v1 cleanup) as a reference
+commit `4d0b3dc` (immediately before the v1 cleanup) as a reference
 template.
 
 The `MRC2` salt magic and `0x02` per-file version byte are forward
@@ -236,27 +236,27 @@ or were closed out during a working session:
 
 - **Backup state refactor (Libram-style external state file).** The
   planning doc `Future_Backup_Refactor.md` was removed May 30, 2026
-  (`b79f37b`) because the work had been shipped earlier in
-  `c1f53d7 Refactor: External backup state file (Libram-style)`. The
-  phantom backlog entry was also struck in `070ff2f`.
+  (`a862e11`) because the work had been shipped earlier in
+  `3c4bb3c Refactor: External backup state file (Libram-style)`. The
+  phantom backlog entry was also struck in `4ab2f95`.
 
 - **`progress.py` size refactor.** Done Session 37, May 30, 2026
-  (`6c3694f`). Split 1,114-line `progress.py` into a 61-line entry
+  (`91ccc62`). Split 1,114-line `progress.py` into a 61-line entry
   point plus three focused modules: `progress/streams.py` (SSE
   generator logic), `progress/state.py` (state machines), and
   `progress/handlers.py` (route handlers).
 
 - **`core/password_change.py` unit tests.** Done Session 37, May 30,
-  2026 (`847d045`). 15 new tests added; suite went from 53 to 68 tests.
+  2026 (`dbb4f09`). 15 new tests added; suite went from 53 to 68 tests.
   Tests build a v2 archive, change password, verify new unlocks and
   old does not, verify content equivalence across files — same shape
   as the deleted `Migration.run_phase_1` tests.
 
-- **CHANGELOG.md.** Done Session 37, May 30, 2026 (`ce9724f`). Keep a
+- **CHANGELOG.md.** Done Session 37, May 30, 2026 (`19789ac`). Keep a
   Changelog format. Currently has the 1.0.0 entry under "Unreleased
   (dogfooding)" pending `git tag v1.0.0`.
 
-- **docs/ archive cleanup.** Done Session 37, May 30, 2026 (`ce9724f`).
+- **docs/ archive cleanup.** Done Session 37, May 30, 2026 (`19789ac`).
   Legacy plan docs (`Crypto_Refactor_Plan.md`, `Bulk_Export_Plan.md`,
   `Refactoring_Plan*.md`, etc.) moved to `docs/archive/`.
 

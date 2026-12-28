@@ -203,7 +203,7 @@ The constrained-tether skip REMAINS, on corrected grounds: metered
 cellular data, and the 300s-timeout/orphan mismatch means big tether
 syncs report failure in MailRepo's UI even when they succeed.
 waverley361's acquittal stands (directly measured fast, repeatedly).
-MailRepo backlog item — DONE 2026-07-24 evening (c64cf6d):
+MailRepo backlog item — DONE 2026-07-24 evening (2fd6289):
 run_shell_command owns the process group and kills it wholesale on
 timeout, reporting truthfully. Ops wrapper stripped to one rule (defer
 on constrained links), with PID lock and pre-armed pending flag; all

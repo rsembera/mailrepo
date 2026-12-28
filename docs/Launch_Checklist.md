@@ -14,7 +14,7 @@ Do not reorder the GO-LIVE section.
 
 ## A. On Apollo
 
-1. `git pull` (must land 830338e search fix + 1529708 README).
+1. `git pull` (must land b9b1acd search fix + 1529708 README).
 2. Screenshots from the demo archive (rebuild it if /tmp was cleared:
    `MAILREPO_DATA_DIR=/tmp/mr_demo MAILREPO_STATE_DIR=/tmp/mr_demo_state ./venv/bin/python scripts/make_demo_archive.py`
    then same env + `./venv/bin/python launcher.py`; password

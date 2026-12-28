@@ -16,8 +16,8 @@ accordingly. They are NOT used to disambiguate from a legacy v1 format -
 no such format exists in this codebase anymore. The v1 (PBKDF2 + Fernet)
 era and its migration code were removed after every archive reached v2.
 See docs/Session_Log.md for the May 29, 2026 migration; the migration
-itself lives in git history as commits 7745391 / 8c357fd / 158a27b /
-7d8558f if it ever needs to be referenced for pattern.
+itself lives in git history as commits 7745391 / 685ebe9 / df81c9a /
+4b9a9fa if it ever needs to be referenced for pattern.
 
 Key management & threat model:
   Keys are held as class-level attributes on Encryption for the
