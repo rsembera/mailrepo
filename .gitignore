@@ -45,3 +45,6 @@ backups/
 # npx drags in is not.
 node_modules/
 packaging/deb
+
+# Working notes: a separate, private repository
+/notes/

@@ -21,7 +21,7 @@ What it does
      for a release build.
 
 launcher.py pre-loads Contents/Frameworks/*.dylib before WeasyPrint is
-imported and puts Contents/Helpers on PATH. See docs/Mac_Packaging_Guide.md.
+imported and puts Contents/Helpers on PATH. See notes/Mac_Packaging_Guide.md.
 """
 
 import os

@@ -3,7 +3,7 @@ Tests for utils/backup.py — change detection, the external state file, and
 the full/incremental backup lifecycle.
 
 These cover the subtle, interruption-sensitive paths flagged in the
-May 31 2026 pre-1.0 code review (docs/Code_Review_Findings.md #5):
+May 31 2026 pre-1.0 code review (notes/Code_Review_Findings.md #5):
 
   * the external .backup_state.json round-trip and safe-degrade-on-corruption
   * the two-layer change detector (mtime/size quick check -> hash confirm)

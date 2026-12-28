@@ -15,7 +15,7 @@ future v3 crypto migration can detect "this archive is on v2" and act
 accordingly. They are NOT used to disambiguate from a legacy v1 format -
 no such format exists in this codebase anymore. The v1 (PBKDF2 + Fernet)
 era and its migration code were removed after every archive reached v2.
-See docs/Session_Log.md for the May 29, 2026 migration; the migration
+See notes/Session_Log.md for the May 29, 2026 migration; the migration
 itself lives in git history as commits 7745391 / 685ebe9 / df81c9a /
 4b9a9fa if it ever needs to be referenced for pattern.
 

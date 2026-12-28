@@ -32,7 +32,7 @@ APP_VERSION = '1.1.0'
 # pydyf, pyphen, fontTools) are the PDF export path. The native side
 # (pango, harfbuzz, fontconfig, ...) is NOT covered here: those are
 # Homebrew dylibs loaded through cffi at runtime and are bundled by a
-# separate pass — see docs/Mac_Packaging_Guide.md.
+# separate pass — see notes/Mac_Packaging_Guide.md.
 THIRD_PARTY_PACKAGES = [
     'flask',
     'jinja2',
