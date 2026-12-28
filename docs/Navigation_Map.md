@@ -1,6 +1,6 @@
 # MailRepo — Navigation Map
 
-**Last Updated:** December 26, 2026
+**Last Updated:** December 27, 2026
 
 ---
 
@@ -96,6 +96,7 @@ and `CHANGELOG.md` for the user-facing changelog under
 | `docs/Security_Review_2026-09.md` | Sept 3, 2026 full security review — twenty findings, all fixed in Session 93 |
 | `requirements.lock` | Pinned runtime set for packaged builds (review #19); regenerate after upgrading and re-running the suite |
 | `docs/Backup_State_Management.md` | Backup state file design (Libram-style external state) |
+| `../edgecase/docs/Backup_Rules.md` | Rules every backup system in the five sibling apps must obey (EdgeCase, MailRepo, Hermanubis, Libram, Daybook). Kept in the EdgeCase repo (https://github.com/rsembera/edgecase/blob/main/docs/Backup_Rules.md). Check before closing any backup, restore or pruning change, and check the same spot in the other four apps |
 | `docs/Code_Quality_Review.md` | Jan 26 / Feb 17 code quality findings (most items closed) |
 | `docs/Flagging_Plan.md` | Star/flag feature design |
 | `docs/Stage_Thread_Plan.md` | Thread staging design |

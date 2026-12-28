@@ -2,6 +2,12 @@
 MailRepo - Backup System
 Handles full and incremental backups with encryption support.
 
+SHARED RULES. This is one of five sibling backup systems (EdgeCase,
+MailRepo, Hermanubis, Libram, Daybook), copied from one another and since
+diverged. Before closing a change to backup, restore or pruning code,
+check it against ../edgecase/docs/Backup_Rules.md (in the edgecase repo)
+and check the same spot in the other four apps.
+
 User-facing simplification:
 - Single "Backup Now" button (system auto-decides full vs incremental)
 - All backups are valid restore points
