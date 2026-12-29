@@ -25,7 +25,7 @@ import secrets
 from pathlib import Path
 from typing import Callable, Optional
 
-from utils.backup import get_verified_latest_restore_point, retire_backup_mac_key
+from utils.backup import backup_lock, get_verified_latest_restore_point, retire_backup_mac_key
 from utils.log import get_logger
 
 from .config import Config
@@ -225,7 +225,16 @@ def rotate_master_key(
 
     ``new_password`` takes effect with the last pass, so if anything stops
     this partway the password that works is still the old one.
+
+    No backup runs from here to the end: one that listed its files before
+    the state file was written and copied them afterwards would hold mail
+    under the new key and nothing that opens it.
     """
+    with backup_lock:
+        return _rotate_master_key(password, new_password, progress_cb)
+
+
+def _rotate_master_key(password, new_password, progress_cb) -> str:
     if get_rotation_state_path().exists():
         # The marker stays: until the second pass is done, the next login
         # must still say that the rotation has to be run again.

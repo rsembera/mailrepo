@@ -254,12 +254,18 @@ class Encryption:
     @classmethod
     @contextmanager
     def rekeying(cls):
-        """Hold off new encryption while the archive changes keys."""
-        cls._rekey_in_progress = True
-        try:
-            yield
-        finally:
-            cls._rekey_in_progress = False
+        """Hold off new encryption, and backups, while the archive changes keys.
+
+        A backup taken during the walk is a mix of files under two keys.
+        """
+        from utils.backup import backup_lock
+
+        with backup_lock:
+            cls._rekey_in_progress = True
+            try:
+                yield
+            finally:
+                cls._rekey_in_progress = False
 
     # ----------------------------------------------------------
     # Initialization / unlock state

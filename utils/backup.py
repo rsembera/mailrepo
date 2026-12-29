@@ -183,6 +183,27 @@ def get_file_metadata(filepath):
     return {"mtime": stat.st_mtime, "size": stat.st_size}
 
 
+def _add_to_zip(zf, abs_path, rel_path):
+    """Copy a file into the zip; return the hash and mtime/size of what went in.
+
+    Both are taken from the one read that fills the zip. Hashing the file in
+    a second read recorded a version the backup does not hold when the file
+    was replaced in between, and no later incremental picked it up
+    (2026-12-28, a key rotation running alongside).
+    """
+    sha256 = hashlib.sha256()
+    info = zipfile.ZipInfo.from_file(abs_path, rel_path)
+    info.compress_type = zf.compression
+    with open(abs_path, "rb") as source:
+        stat = os.fstat(source.fileno())
+        info.file_size = stat.st_size
+        with zf.open(info, "w") as target:
+            while chunk := source.read(1024 * 1024):
+                sha256.update(chunk)
+                target.write(chunk)
+    return sha256.hexdigest(), {"mtime": stat.st_mtime, "size": stat.st_size}
+
+
 def get_all_backup_files():
     """
     Get list of all files that should be backed up.
@@ -904,12 +925,9 @@ def create_full_backup(backup_dir=None):
         try:
             with zipfile.ZipFile(backup_path, "w", zipfile.ZIP_DEFLATED) as zf:
                 for rel_path, abs_path in files.items():
-                    zf.write(abs_path, rel_path)
-                    file_hash = get_file_hash(abs_path)
+                    file_hash, meta = _add_to_zip(zf, abs_path, rel_path)
                     if rel_path == DB_REL_PATH and db_metadata is not None:
                         meta = db_metadata
-                    else:
-                        meta = get_file_metadata(abs_path)
                     hashes[rel_path] = file_hash
                     file_info[rel_path] = {
                         "hash": file_hash,

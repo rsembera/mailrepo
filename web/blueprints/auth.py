@@ -1230,6 +1230,30 @@ _ROTATION_TTL = 300  # seconds a pending job may wait to be started
 _ROTATION_RESULT_TTL = 1800
 
 
+_rotation_running = False
+ROTATION_RUNNING = "A key rotation is already running. Wait for it to finish."
+
+
+def _claim_rotation() -> bool:
+    """Take the one rotation slot; False if a rotation has it.
+
+    The page offers its button again when it loses contact with a rotation,
+    which may well still be running.
+    """
+    global _rotation_running
+    with _rotation_lock:
+        if _rotation_running:
+            return False
+        _rotation_running = True
+        return True
+
+
+def _release_rotation() -> None:
+    global _rotation_running
+    with _rotation_lock:
+        _rotation_running = False
+
+
 def _sweep_rotation_state():
     now = time.time()
     with _rotation_lock:
@@ -1296,6 +1320,13 @@ def api_rotate_master_key_start():
     if not session.get("authenticated") or not Encryption.is_unlocked():
         return {"error": "Not authenticated"}, 401
 
+    # Before the password check: that reads the key file into memory, which a
+    # running rotation is about to replace.
+    with _rotation_lock:
+        running = _rotation_running
+    if running:
+        return {"error": ROTATION_RUNNING}, 409
+
     data = request.get_json() or {}
     password = data.get("password", "")
     new_password = data.get("new_password", "") or None
@@ -1341,6 +1372,9 @@ def api_rotate_master_key_progress(job_id):
         if not job:
             yield f"data: {json.dumps({'status': 'error', 'message': 'Missing or expired rotation request'})}\n\n"
             return
+        if not _claim_rotation():
+            yield f"data: {json.dumps({'status': 'error', 'message': ROTATION_RUNNING})}\n\n"
+            return
 
         import queue
 
@@ -1379,6 +1413,7 @@ def api_rotate_master_key_progress(job_id):
                     }
                 )
             finally:
+                _release_rotation()
                 q.put(SENTINEL)
 
         t = threading.Thread(target=idle.run_busy, args=("rekey", worker), daemon=True)

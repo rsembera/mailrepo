@@ -188,7 +188,7 @@ class TestAtomicNameClaim:
         def disk_full(*a, **kw):
             raise OSError("No space left on device")
 
-        monkeypatch.setattr(backup, "get_file_hash", disk_full)
+        monkeypatch.setattr(backup, "_add_to_zip", disk_full)
 
         with pytest.raises(ValueError):
             backup.create_full_backup()
@@ -205,7 +205,7 @@ class TestAtomicNameClaim:
         def boom(*a, **kw):
             raise RuntimeError("unexpected")
 
-        monkeypatch.setattr(backup, "get_file_hash", boom)
+        monkeypatch.setattr(backup, "_add_to_zip", boom)
         with pytest.raises(RuntimeError):
             backup.create_full_backup()
 
