@@ -76,11 +76,16 @@ def _wipe_local_data():
     """Simulate losing the machine's data: archive, database, key file, manifest."""
     import shutil
 
+    from tests.conftest import SUITE_TMP
+
     for path in (
         Config.get_data_path(),
         Config.get_archive_path(),
         Config.get_backup_path(),
     ):
+        # Without the test settings these are the real folders of the copy
+        # the code is in.
+        assert SUITE_TMP in path.resolve().parents, f"refusing to delete {path}"
         shutil.rmtree(path, ignore_errors=True)
     Encryption.lock()
 

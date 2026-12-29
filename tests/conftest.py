@@ -2,23 +2,59 @@
 Pytest configuration and fixtures for MailRepo tests.
 """
 
-import secrets
+import atexit
+import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
-import pytest
+# ============================================================================
+# NEVER BESIDE A REAL ARCHIVE. On 2026-12-29 a test's clean-up line in EdgeCase
+# was given an empty path, which means the current folder, and deleted a
+# working copy with real records in it. Run from source, MailRepo keeps its
+# archive in the folder the code is in, so the tests refuse to start in a copy
+# that has one: use a separate clone. Must stay above every project import.
+# ============================================================================
+ROOT = Path(__file__).resolve().parent.parent
+REAL_DATA = (
+    "data/mailrepo.db",
+    "data/.salt",
+    "archive",
+    "archive.replaced",
+    "backups",
+    ".restore_staging",
+)
+_found = [name for name in REAL_DATA if os.path.lexists(ROOT / name)]
+if _found:
+    sys.exit(
+        f"\nNOT RUN: {ROOT} holds a real archive ({', '.join(_found)}). "
+        "Run the tests in a separate clone.\n"
+    )
 
-from web import idle
+# Everything the suite writes goes in one folder, removed at the end, and the
+# suite runs from inside it, so an empty or relative path can't reach the
+# repository. The data and state folders are set here whatever the shell had:
+# the per-test fixture below narrows them further, but its settings end with
+# the test, and a thread that outlives one would otherwise fall back to the
+# folder the code is in.
+SUITE_TMP = Path(tempfile.mkdtemp(prefix="mailrepo-suite-")).resolve()
+atexit.register(shutil.rmtree, SUITE_TMP, ignore_errors=True)
+tempfile.tempdir = os.environ["TMPDIR"] = str(SUITE_TMP)
+os.environ.pop("PYTEST_DEBUG_TEMPROOT", None)
+os.environ["MAILREPO_DATA_DIR"] = str(SUITE_TMP / "no-test-data")
+os.environ["MAILREPO_STATE_DIR"] = str(SUITE_TMP / "no-test-state")
+
+import secrets  # noqa: E402
+
+import pytest  # noqa: E402
+
+from web import idle  # noqa: E402
 
 
-@pytest.fixture(scope="session")
-def test_data_dir():
-    """Create a temporary directory for test data that persists for the session."""
-    tmpdir = tempfile.mkdtemp(prefix="mailrepo_test_")
-    yield Path(tmpdir)
-    # Cleanup after all tests
-    shutil.rmtree(tmpdir, ignore_errors=True)
+def pytest_configure(config):
+    # Not at import: pytest is still working out where the tests are then.
+    os.chdir(SUITE_TMP)
 
 
 @pytest.fixture
