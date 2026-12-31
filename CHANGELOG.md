@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A backup that fails is no longer silent.** Automatic backups run at logout
+  and when MailRepo closes, and a failure went only to the log. The main window
+  now says so, with the reason and the date it began, until a backup works. It
+  also says when the command that runs after a backup failed.
+- An old backup that cannot be deleted no longer counts as a failed backup.
 - **A backup taken during a key rotation could miss a message.** If a
   message file was replaced while a full backup was running, the backup held
   the old version, was recorded as holding the new one, and no later

@@ -2812,7 +2812,10 @@ def finish_backup(result, location) -> tuple[bool | None, str]:
 
     retention = get_setting("backup_retention", "forever")
     if retention != "forever":
-        cleanup_old_backups(retention, location)
+        try:
+            cleanup_old_backups(retention, location)
+        except Exception as e:  # the backup itself is made
+            log.warning(f"Old backups could not be removed: {e}")
 
     post_cmd = get_setting("post_backup_command", "")
     if not post_cmd:
@@ -2825,9 +2828,63 @@ def finish_backup(result, location) -> tuple[bool | None, str]:
             log.info(f"  {line}")
     if success:
         log.info("Post-backup command completed")
+        _note_problem("command_failure", None)
     else:
         log.warning(f"Post-backup command: {msg}")
+        _note_problem("command_failure", msg)
     return success, msg
+
+
+# A backup runs at logout and at exit, when nobody is looking, and must stop
+# neither. So what goes wrong is written down here, and the main window says so
+# until it goes right (EdgeCase's Backup_Rules.md, rules 6 and 12).
+
+
+@_serialized
+def _note_problem(kind: str, error) -> None:
+    """Record a problem, or clear it (None). ``since`` keeps naming the first
+    time, the reason the latest. Never raises."""
+    try:
+        state = _read_backup_state()
+        if error is None:
+            if state.pop(kind, None) is not None:
+                _write_backup_state(state)
+            return
+        strerror = getattr(error, "strerror", None)
+        reason = str(strerror or error or "unknown error").strip().rstrip(".")[:200]
+        since = (state.get(kind) or {}).get("since") or datetime.now().isoformat()
+        state[kind] = {"since": since, "reason": reason}
+        _write_backup_state(state)
+    except Exception as e:
+        log.warning(f"Could not record a backup problem: {e}")
+
+
+def note_backup_failed(error) -> None:
+    """A backup could not be taken."""
+    _note_problem("backup_failure", error)
+
+
+def note_backup_ok() -> None:
+    """A backup was taken, or nothing had changed since the last one."""
+    _note_problem("backup_failure", None)
+
+
+def backup_problem() -> str | None:
+    """What the main window should say about backups, or None."""
+    state = _read_backup_state()
+    for kind, text in (
+        ("backup_failure", "Backups are failing. None has been made since {}: {}."),
+        ("command_failure", "The command after the last backup failed (first on {}): {}."),
+    ):
+        problem = state.get(kind)
+        if isinstance(problem, dict):
+            try:
+                when = datetime.fromisoformat(problem["since"])
+                shown = f"{when.strftime('%B')} {when.day}, {when.year}"
+            except (KeyError, TypeError, ValueError):
+                shown = "the last one"
+            return text.format(shown, problem.get("reason", "unknown error"))
+    return None
 
 
 def run_due_backup():
@@ -2847,7 +2904,12 @@ def run_due_backup():
 
     log.info("Checking backup status...")
     location = get_setting("backup_location", "") or None
-    result = create_backup(location)
+    try:
+        result = create_backup(location)
+    except Exception as e:
+        note_backup_failed(e)
+        raise
+    note_backup_ok()
     if result:
         log.info(f"Backup created: {result['filename']}")
         finish_backup(result, location)

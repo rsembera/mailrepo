@@ -88,3 +88,58 @@ class TestAppExit:
         import inspect
 
         assert "subprocess" not in inspect.getsource(main._cleanup)
+
+
+class TestAFailedBackupIsSaid:
+    """It went to the log and nowhere else (2026-12-31)."""
+
+    def _main_window(self, client):
+        Database.execute("INSERT INTO folders (name) VALUES ('Shown')")
+        Database.commit()
+        return client.get("/").get_data(as_text=True)
+
+    def test_until_a_backup_works(self, authenticated_client, monkeypatch):
+        def full_disk(location=None):
+            raise OSError(28, "No space left on device")
+
+        assert "Backups are failing" not in self._main_window(authenticated_client)
+        real = backup.create_backup
+        monkeypatch.setattr(backup, "create_backup", full_disk)
+        for _ in range(2):
+            try:
+                backup.run_due_backup()
+            except OSError:
+                pass
+        page = self._main_window(authenticated_client)
+        assert "Backups are failing" in page and "No space left on device" in page
+
+        monkeypatch.setattr(backup, "create_backup", real)
+        assert backup.run_due_backup() is not None
+        assert "Backups are failing" not in self._main_window(authenticated_client)
+
+    def test_the_first_date_stands(self, initialized_app):
+        backup.note_backup_failed(ValueError("one"))
+        first = backup._read_backup_state()["backup_failure"]["since"]
+        backup.note_backup_failed(ValueError("two"))
+        again = backup._read_backup_state()["backup_failure"]
+        assert again == {"since": first, "reason": "two"}
+
+    def test_a_failing_command_is_said_too(self, initialized_app, monkeypatch):
+        monkeypatch.setattr(utils, "run_shell_command", lambda c, timeout=300: (False, "no", ""))
+        _something_to_back_up()
+        set_setting("post_backup_command", "false")
+        assert backup.run_due_backup() is not None
+        assert "command after the last backup failed" in backup.backup_problem()
+        monkeypatch.setattr(utils, "run_shell_command", lambda c, timeout=300: (True, "ok", ""))
+        backup.finish_backup({}, None)
+        assert backup.backup_problem() is None
+
+    def test_old_backups_that_will_not_go_do_not_fail_it(self, initialized_app, monkeypatch):
+        def refuses(retention, location=None):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(backup, "cleanup_old_backups", refuses)
+        _something_to_back_up()
+        set_setting("backup_retention", "6_months")
+        assert backup.run_due_backup() is not None
+        assert backup.backup_problem() is None

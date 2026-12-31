@@ -64,8 +64,11 @@ def index():
     # Get accounts
     accounts = Database.fetchall("SELECT * FROM accounts ORDER BY name")
 
+    from utils import backup
+
     return render_template(
         "main/index.html",
+        backup_problem=backup.backup_problem(),
         folders=folders,
         accounts=accounts,
     )

@@ -156,6 +156,15 @@
             </div>
         </header>
         
+        {% if backup_problem %}
+        <!-- Backups are failing (they run at logout, when nobody is looking) -->
+        <div class="overdue-alert backup-alert" id="backupAlert" role="alert">
+            <i data-lucide="alert-triangle"></i>
+            <span class="overdue-alert-text">{{ backup_problem }}</span>
+            <button class="overdue-alert-btn" data-tpl-action="railView" data-rail-view="backups">View Backups</button>
+        </div>
+        {% endif %}
+
         <!-- Overdue Vault Alert -->
         <div class="overdue-alert" id="overdueAlert">
             <i data-lucide="alert-triangle"></i>

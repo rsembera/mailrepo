@@ -146,6 +146,7 @@ def backup_now():
     try:
         # Use create_backup() which auto-decides full vs incremental
         result = backup.create_backup(location)
+        backup.note_backup_ok()
 
         if result is None:
             return jsonify(

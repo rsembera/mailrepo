@@ -236,6 +236,11 @@
     color: white;
 }
 
+/* Rendered only when there is something to say. */
+.overdue-alert.backup-alert {
+    display: flex;
+}
+
 .overdue-alert i {
     width: 18px;
     height: 18px;
